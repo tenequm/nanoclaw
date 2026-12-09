@@ -26,10 +26,10 @@
  * row and route a question_response INTO the container, which would confuse a
  * container that never asked. It no longer can: the interactive handler skips
  * every 'hcmd-' questionId (see src/modules/interactive/index.ts), so those
- * rows are ours regardless of handler registration order. The up-front pending
- * row delete below is therefore NOT what makes ordering safe (an interactive
- * handler that ran first would still find the row present) - the namespace skip
- * is. The delete only guards against a duplicate tap double-applying.
+ * rows are ours regardless of handler registration order. The pending row
+ * delete below is therefore NOT what makes ordering safe - the namespace skip
+ * is. The delete claims an admin's tap, so a duplicate tap cannot double-apply;
+ * a non-admin's tap deletes nothing, so the card stays answerable by an admin.
  *
  * ---
  * Typography rule for this module: ASCII only in user-facing strings and
@@ -493,12 +493,9 @@ async function handleHostCommandResponse(payload: ResponsePayload): Promise<Resp
   if (!pq) return 'ignored'; // already resolved, expired, or a duplicate tap
 
   const session = await getSession(pq.session_id);
-  // Delete up front: a duplicate tap must not double-apply, and no other
-  // handler (e.g. the interactive module) should ever route this row.
-  await deletePendingQuestion(payload.questionId);
-
   if (!session) {
     log.warn('Host-command card lost its session', { questionId: payload.questionId, sessionId: pq.session_id });
+    await deletePendingQuestion(payload.questionId);
     return 'closed';
   }
 
@@ -516,12 +513,15 @@ async function handleHostCommandResponse(payload: ResponsePayload): Promise<Resp
   if (!actor || !(await hasAdminPrivilege(actor, agentGroupId))) {
     log.warn('Non-admin tapped a host-command card', { questionId: payload.questionId, userId: payload.userId });
     await reply('Permission denied: switching models requires admin access.');
-    return 'refused';
+    return 'refused'; // the card keeps its buttons for an admin
   }
 
+  // Deleting the row claims the tap: of two admin taps, only one applies.
+  if (!(await deletePendingQuestion(payload.questionId))) return 'ignored';
   const res = await setModel(agentGroupId, payload.value, actor);
   await reply(res.ok ? modelChangeConfirmation(res.view, MD_FMT) : failureMessage(res));
-  return 'accepted';
+  // A failed switch must not show the pick as made; the reply says why.
+  return res.ok ? 'accepted' : 'closed';
 }
 
 registerResponseHandler(handleHostCommandResponse);
