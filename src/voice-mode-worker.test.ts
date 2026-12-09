@@ -713,6 +713,153 @@ describe('job metadata', () => {
     expect(readJobHeader(JSON.stringify(META)).call).toEqual(META);
   });
 
+  it('recognizes the minimal phone header without treating it as a voice line', () => {
+    const phone = {
+      v: LIVEKIT_PROTOCOL_VERSION,
+      callId: 'phone-id',
+      callerIdentity: 'callee',
+      agentName: 'Andy',
+      phone: true,
+    };
+    expect(readJobHeader(JSON.stringify(phone))).toEqual(phone);
+    expect(readJobHeader(JSON.stringify({ ...phone, v: 2 })).phone).toBe(true);
+    expect(readJobHeader(JSON.stringify({ ...phone, phone: 'true' })).call).toBeUndefined();
+  });
+
+  it('passes the fetched brief and SIP settings to the phone agent and relays its question and report', async () => {
+    const phone = await import('./voice-mode-phone.js');
+    const dial = vi.spyOn(phone, 'sipDial').mockReturnValue(vi.fn());
+    const brief = {
+      to: '+12025550123',
+      language: 'en',
+      goal: 'Ask about hours',
+      callee: 'Test desk',
+      onBehalfOf: 'Alex',
+    };
+    const report = { status: 'answered' as const, durationMs: 1800, transcript: [] };
+    const env = {
+      ...ENV,
+      VOICE_MODE_PHONE_TRUNK_ID: 'trunk',
+      VOICE_MODE_PHONE_MODEL: 'model',
+      VOICE_MODE_PHONE_VOICE: 'voice',
+    };
+    const fetchImpl = vi.fn<typeof fetch>(async (url) => {
+      if (String(url).endsWith('/brief')) return Response.json(brief);
+      if (String(url).endsWith('/ask')) return Response.json({ answer: 'Yes' });
+      return new Response(null, { status: 204 });
+    });
+    const run = vi.spyOn(phone, 'runPhoneCall').mockImplementation(async (_ctx, deps) => {
+      expect(await deps.ask('Is noon OK?', new AbortController().signal)).toBe('Yes');
+      await deps.report(report);
+    });
+    try {
+      const { ctx } = fakeJob({
+        v: LIVEKIT_PROTOCOL_VERSION,
+        callId: 'id',
+        callerIdentity: 'callee',
+        agentName: 'Andy',
+        phone: true,
+      });
+      const worker = callDeps(fetchImpl, fakeVoice(), { env });
+      await runCall(ctx, worker);
+      expect(run).toHaveBeenCalledWith(
+        ctx,
+        expect.objectContaining({ brief, model: 'model', voice: 'voice', geminiKey: ENV.VOICE_MODE_GEMINI_API_KEY }),
+      );
+      expect(dial).toHaveBeenCalledWith(env, brief);
+      expect(worker.publishTracks).not.toHaveBeenCalled();
+      expect(
+        fetchImpl.mock.calls.map(([url, init]) => [String(url).split('/phone/')[1], JSON.parse(String(init?.body))]),
+      ).toEqual([
+        ['brief', { callId: 'id' }],
+        ['ask', { callId: 'id', question: 'Is noon OK?' }],
+        ['report', { callId: 'id', ...report }],
+      ]);
+    } finally {
+      run.mockRestore();
+      dial.mockRestore();
+    }
+  });
+
+  it.each(['version', 'VOICE_MODE_GEMINI_API_KEY', 'LIVEKIT_API_SECRET'])(
+    'abandons a phone job immediately on %s failure',
+    async (failure) => {
+      const { ctx, job } = fakeJob({
+        v: failure === 'version' ? 2 : LIVEKIT_PROTOCOL_VERSION,
+        phone: true,
+        callerIdentity: 'callee',
+        callId: 'phone-id',
+        agentName: 'Agent',
+      });
+      const fetchImpl = vi.fn();
+      const worker = callDeps(fetchImpl, fakeVoice(), { env: { ...ENV, [failure]: '' } });
+      await runCall(ctx, worker);
+      expect(job.waitForParticipant).not.toHaveBeenCalled();
+      expect(job.connect).not.toHaveBeenCalled();
+      expect(fetchImpl).not.toHaveBeenCalled();
+      expect(job.deleteRoom).toHaveBeenCalledOnce();
+      expect(job.shutdown).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("leaves a refused phone brief's room to the worker that holds it", async () => {
+    const { ctx, job } = fakeJob({
+      v: LIVEKIT_PROTOCOL_VERSION,
+      callId: 'phone-id',
+      callerIdentity: 'callee',
+      agentName: 'Andy',
+      phone: true,
+    });
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 409 }));
+    const worker = callDeps(fetchImpl, fakeVoice());
+    await runCall(ctx, worker);
+    expect(fetchImpl).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/phone\/brief$/),
+      expect.objectContaining({
+        body: JSON.stringify({ callId: 'phone-id' }),
+        headers: expect.objectContaining({
+          Authorization: `Bearer ${liveKitCallSecret(ENV.LIVEKIT_API_SECRET, 'phone-id')}`,
+        }),
+      }),
+    );
+    expect(worker.publishTracks).not.toHaveBeenCalled();
+    expect(job.connect).not.toHaveBeenCalled();
+    expect(job.deleteRoom).not.toHaveBeenCalled();
+    expect(job.shutdown).toHaveBeenCalledWith('phone brief refused');
+  });
+
+  it('reports a failed call when the phone brief cannot be read, then abandons it', async () => {
+    const { ctx, job } = fakeJob({
+      v: LIVEKIT_PROTOCOL_VERSION,
+      callId: 'phone-id',
+      callerIdentity: 'callee',
+      agentName: 'Andy',
+      phone: true,
+    });
+    const fetchImpl = vi.fn<typeof fetch>(async (url) =>
+      String(url).endsWith('/brief') ? new Response('not json', { status: 200 }) : new Response(null, { status: 204 }),
+    );
+    await runCall(ctx, callDeps(fetchImpl, fakeVoice()));
+    expect(
+      fetchImpl.mock.calls.map(([url, init]) => [String(url).split('/phone/')[1], JSON.parse(String(init?.body))]),
+    ).toEqual([
+      ['brief', { callId: 'phone-id' }],
+      [
+        'report',
+        {
+          callId: 'phone-id',
+          status: 'failed',
+          detail: 'could not fetch the phone brief',
+          durationMs: 0,
+          transcript: [],
+        },
+      ],
+    ]);
+    expect(job.connect).not.toHaveBeenCalled();
+    expect(job.deleteRoom).toHaveBeenCalledOnce();
+    expect(job.shutdown).toHaveBeenCalledWith('could not fetch the phone brief');
+  });
+
   it('reads enough of any version to answer it', () => {
     expect(readJobHeader(JSON.stringify({ ...META, v: 2 }))).toEqual({
       v: 2,

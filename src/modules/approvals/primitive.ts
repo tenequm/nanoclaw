@@ -203,8 +203,14 @@ export function approvalCardThread(session: Session, target: MessagingGroup): st
 
 // ── Request API ──
 
-/** Send a system chat to the agent's session. Used by callers and by the response handler. */
-export async function notifyAgent(session: Session, text: string): Promise<void> {
+/** Send a chat to the agent's session. Used by callers and by the response handler. */
+export async function notifyAgent(session: Session, text: string, sender = 'system'): Promise<void> {
+  await writeAgentChat(session, text, sender);
+  await wakeAgent(session);
+}
+
+/** notifyAgent without the wake, for a caller that must not write twice when only the wake fails. */
+export async function writeAgentChat(session: Session, text: string, sender = 'system'): Promise<void> {
   await writeSessionMessage(session.agent_group_id, session.id, {
     id: `sys-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     kind: 'chat',
@@ -212,8 +218,11 @@ export async function notifyAgent(session: Session, text: string): Promise<void>
     platformId: session.agent_group_id,
     channelType: 'agent',
     threadId: null,
-    content: JSON.stringify({ text, sender: 'system', senderId: 'system' }),
+    content: JSON.stringify({ text, sender, senderId: sender }),
   });
+}
+
+export async function wakeAgent(session: Session): Promise<void> {
   const fresh = await getSession(session.id);
   if (fresh) await requestWake(fresh, 'inbound-message');
 }
@@ -231,6 +240,7 @@ export interface RequestApprovalOptions {
   question: string;
   /** Deliver the card to this specific user instead of all of the session group's admins. */
   approverUserId?: string;
+  ownerOnly?: boolean;
 }
 
 /**
@@ -249,9 +259,16 @@ export async function requestApproval(opts: RequestApprovalOptions): Promise<voi
     return;
   }
 
-  const approvers = approverUserId ? [approverUserId] : await pickApprover(session.agent_group_id);
+  const approvers = approverUserId
+    ? [approverUserId]
+    : opts.ownerOnly
+      ? (await getOwners()).map((owner) => owner.user_id)
+      : await pickApprover(session.agent_group_id);
   if (approvers.length === 0) {
-    await notifyAgent(session, `${action} failed: no owner or admin configured to approve.`);
+    await notifyAgent(
+      session,
+      `${action} failed: no ${opts.ownerOnly ? 'owner' : 'owner or admin'} configured to approve.`,
+    );
     return;
   }
 

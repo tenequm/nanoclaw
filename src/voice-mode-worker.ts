@@ -63,6 +63,7 @@ import {
   type RemoteParticipant,
 } from '@livekit/rtc-node';
 
+import type { PhoneBrief, PhoneReport } from './voice-mode-phone.js';
 import {
   baseLanguage,
   wakePhrase,
@@ -95,6 +96,7 @@ import {
   MAX_TURN_TEXT_BYTES,
   REVIEW_RPC,
   WORKER_REQUEST_TIMEOUT_MS,
+  PHONE_CALLEE_IDENTITY,
   type CallCommand,
   type CallDraft,
   type CallDroppedSpeech,
@@ -242,12 +244,16 @@ export class HostLink {
     return `${this.link.hostUrl}/webhook/voice-mode/livekit/agent/${path}`;
   }
 
-  post(path: 'joined' | 'utterance' | 'jev' | 'ended', body: Record<string, unknown> = {}): Promise<Response> {
+  post(
+    path: 'joined' | 'utterance' | 'jev' | 'ended' | 'phone/brief' | 'phone/ask' | 'phone/report',
+    body: Record<string, unknown> = {},
+    signal?: AbortSignal,
+  ): Promise<Response> {
     return this.fetchImpl(this.url(path), {
       method: 'POST',
       headers: { Authorization: `Bearer ${this.link.secret}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ callId: this.link.callId, ...body }),
-      signal: AbortSignal.timeout(WORKER_REQUEST_TIMEOUT_MS),
+      signal: signal ?? AbortSignal.timeout(WORKER_REQUEST_TIMEOUT_MS),
     });
   }
 
@@ -3781,19 +3787,24 @@ export function readJobHeader(raw: string): {
   callId: string;
   callerIdentity: string;
   agentName?: string;
+  phone?: true;
   call?: LiveKitJobMetadata;
 } {
   const meta = JSON.parse(raw) as Record<string, unknown> | null;
   if (!meta || typeof meta.callId !== 'string' || !meta.callId || typeof meta.callerIdentity !== 'string') {
     throw new Error('voice-mode worker: job metadata is not a NanoClaw voice call');
   }
-  const current = meta.v === LIVEKIT_PROTOCOL_VERSION && meta.callerIdentity && meta.agentName;
+  const current =
+    meta.v === LIVEKIT_PROTOCOL_VERSION && meta.callerIdentity && typeof meta.agentName === 'string' && meta.agentName;
   return {
     v: meta.v,
     callId: meta.callId,
     callerIdentity: meta.callerIdentity,
     agentName: typeof meta.agentName === 'string' && meta.agentName ? meta.agentName : undefined,
-    ...(current ? { call: meta as unknown as LiveKitJobMetadata } : {}),
+    ...(meta.phone === true && meta.callerIdentity === PHONE_CALLEE_IDENTITY ? { phone: true as const } : {}),
+    ...(current && (meta.phone === undefined || meta.phone === false)
+      ? { call: meta as unknown as LiveKitJobMetadata }
+      : {}),
   };
 }
 
@@ -6538,8 +6549,14 @@ export async function publishCallTracks(ctx: CallJob, meta: LiveKitJobMetadata):
   };
 }
 
+const PHONE_ENV_KEYS = ['VOICE_MODE_PHONE_TRUNK_ID', 'VOICE_MODE_PHONE_MODEL', 'VOICE_MODE_PHONE_VOICE'];
+
 function defaultDeps(): RunCallDeps {
   const env = (callEnv ??= workerEnv([
+    ...PHONE_ENV_KEYS,
+    'LIVEKIT_URL',
+    'LIVEKIT_WORKER_URL',
+    'LIVEKIT_API_KEY',
     'VOICE_MODE_GEMINI_API_KEY',
     'VOICE_MODE_ELEVENLABS_API_KEY',
     'LIVEKIT_API_SECRET',
@@ -6574,6 +6591,64 @@ function defaultDeps(): RunCallDeps {
   };
 }
 
+async function runPhoneJob(
+  ctx: CallJob,
+  host: HostLink,
+  { env, log }: RunCallDeps,
+  geminiKey: string,
+  abandon: (reason: string) => Promise<void>,
+): Promise<void> {
+  const report = async (result: PhoneReport) => {
+    const res = await host.post('phone/report', { ...result });
+    if (!res.ok) throw new Error(`host refused the phone report (${res.status})`);
+  };
+  let brief: PhoneBrief;
+  try {
+    const res = await host.post('phone/brief');
+    if (res.status === 409) {
+      // Another worker holds this call, or the host already ended it: the room is not this job's to delete.
+      log.warn('voice-mode worker: the host refused the phone brief', { status: res.status });
+      ctx.shutdown('phone brief refused');
+      return;
+    }
+    if (!res.ok) throw new Error(`brief refused (${res.status})`);
+    brief = (await res.json()) as PhoneBrief;
+  } catch {
+    // The host may have handed the brief out before the response was lost; end its call now, not at its deadline.
+    await report({ status: 'failed', detail: 'could not fetch the phone brief', durationMs: 0, transcript: [] }).catch(
+      () => undefined,
+    );
+    return abandon('could not fetch the phone brief');
+  }
+  const started = Date.now();
+  try {
+    const { runPhoneCall, sipDial } = await import('./voice-mode-phone.js');
+    await runPhoneCall(ctx, {
+      brief,
+      geminiKey,
+      model: env.VOICE_MODE_PHONE_MODEL,
+      voice: env.VOICE_MODE_PHONE_VOICE,
+      dial: sipDial(env, brief),
+      ask: async (question, signal) => {
+        const res = await host.post('phone/ask', { question }, signal);
+        if (!res.ok) return null;
+        const { answer } = (await res.json()) as { answer?: unknown };
+        return typeof answer === 'string' ? answer : null;
+      },
+      report,
+      log,
+    });
+  } catch {
+    await report({
+      status: 'failed',
+      detail: 'Phone worker failed',
+      durationMs: Date.now() - started,
+      transcript: [],
+    }).catch(() => undefined);
+    await abandon('phone worker failed');
+  }
+}
+
 export async function runCall(ctx: CallJob, deps: RunCallDeps = defaultDeps()): Promise<void> {
   const { log } = deps;
   const header = readJobHeader(ctx.job.metadata);
@@ -6586,7 +6661,7 @@ export async function runCall(ctx: CallJob, deps: RunCallDeps = defaultDeps()): 
   const abandon = async (reason: string, fields: Record<string, unknown> = {}): Promise<void> => {
     log.warn('voice-mode worker: ending the call', { ...callFields, ...fields, reason });
     telemetry.ended(reason);
-    await Promise.all([link?.tell('ended', { reason }), tracks?.close()]);
+    await Promise.all([header.phone ? undefined : link?.tell('ended', { reason }), tracks?.close()]);
     await ctx.deleteRoom().catch(() => undefined);
     ctx.shutdown(reason);
   };
@@ -6609,6 +6684,8 @@ export async function runCall(ctx: CallJob, deps: RunCallDeps = defaultDeps()): 
   if (!deps.env.LIVEKIT_API_SECRET) return abandon('LIVEKIT_API_SECRET is not set for the worker');
 
   if (header.v !== LIVEKIT_PROTOCOL_VERSION) {
+    const reason = `protocol mismatch: host sent v${String(header.v)}, worker speaks v${LIVEKIT_PROTOCOL_VERSION}`;
+    if (header.phone) return abandon(reason);
     // Host and worker were not restarted together. Tell the caller's page, then let the host end it.
     await ctx.connect(undefined, AutoSubscribe.AUDIO_ONLY);
     await deps.markUpdating(ctx).catch(() => undefined);
@@ -6618,12 +6695,14 @@ export async function runCall(ctx: CallJob, deps: RunCallDeps = defaultDeps()): 
       'caller never joined',
     ).catch(() => undefined);
     await sleep(MISMATCH_NOTICE_MS);
-    return abandon(`protocol mismatch: host sent v${String(header.v)}, worker speaks v${LIVEKIT_PROTOCOL_VERSION}`);
+    return abandon(reason);
   }
-  const meta = header.call;
-  if (!meta) return abandon('voice-mode worker: job metadata is not a NanoClaw voice call of this version');
   const geminiKey = deps.env.VOICE_MODE_GEMINI_API_KEY;
   if (!geminiKey) return abandon('VOICE_MODE_GEMINI_API_KEY is not set for the worker');
+  if (header.phone && !header.agentName) return abandon('phone job has no agent name');
+  if (header.phone) return runPhoneJob(ctx, host, deps, geminiKey, abandon);
+  const meta = header.call;
+  if (!meta) return abandon('voice-mode worker: job metadata is not a NanoClaw voice call of this version');
   const providerKeys = providerKeysFrom(deps.env);
   // A meeting records nothing: the people in it never agreed to it.
   const record = !meta.meeting && recordingDays(deps.env.VOICE_MODE_RECORDINGS_DAYS) > 0;
@@ -7256,6 +7335,7 @@ export default defineAgent({
 // Imported by the job processes and by tests too; only the worker's own entrypoint runs the CLI.
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const env = workerEnv([
+    ...PHONE_ENV_KEYS,
     'LIVEKIT_URL',
     'LIVEKIT_WORKER_URL',
     'LIVEKIT_API_KEY',

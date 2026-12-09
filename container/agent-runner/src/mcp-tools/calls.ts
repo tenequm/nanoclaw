@@ -1,0 +1,66 @@
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+
+import { writeMessageOut } from '../db/messages-out.js';
+import { registerTools } from './server.js';
+import type { McpToolDefinition } from './types.js';
+
+const brief = z.object({
+  to: z.string().regex(/^\+[1-9]\d{7,14}$/, 'Use an E.164 number with its country code'),
+  callee: z.string().trim().min(1).max(256),
+  language: z.string().trim().min(1).max(64).describe('BCP-47 language of the call'),
+  onBehalfOf: z.string().trim().min(1).max(256).describe('Name used in the AI disclosure'),
+  goal: z.string().trim().min(1).max(4000),
+  mayAccept: z.string().trim().min(1).max(4000).optional().describe('What may be agreed without asking'),
+  facts: z.string().trim().min(1).max(4000).optional().describe('Facts the voice model may give out'),
+});
+const reply = z.object({
+  callId: z.string().trim().min(1).max(128),
+  questionId: z.string().trim().min(1).max(128),
+  answer: z.string().trim().min(1).max(2000),
+});
+
+async function enqueue(action: string, fields: Record<string, string | undefined>) {
+  const requestId = randomUUID();
+  await writeMessageOut({ id: requestId, kind: 'system', content: JSON.stringify({ ...fields, action, requestId }) });
+}
+
+function invalid(error: z.ZodError) {
+  const issue = error.issues[0];
+  return {
+    isError: true,
+    content: [{ type: 'text' as const, text: `Invalid ${issue.path.join('.')}: ${issue.message}` }],
+  };
+}
+
+export const placeCall: McpToolDefinition = {
+  tool: {
+    name: 'place_call',
+    description:
+      'Tell the owner what you are about to do and call this tool. The owner approves each call on a card. A separate voice model knows only this brief. Write goal, mayAccept and facts in English. Never include payment details. The result and transcript arrive later as a phone-call message. Mid-call you may receive a question: use answer_call within the deadline in the question.',
+    inputSchema: z.toJSONSchema(brief) as McpToolDefinition['tool']['inputSchema'],
+  },
+  async handler(args) {
+    const parsed = brief.safeParse(args);
+    if (!parsed.success) return invalid(parsed.error);
+    await enqueue('place_call', parsed.data);
+    return { content: [{ type: 'text', text: `Calling ${parsed.data.callee}. The result arrives as a message.` }] };
+  },
+};
+
+export const answerCall: McpToolDefinition = {
+  tool: {
+    name: 'answer_call',
+    description:
+      'Answer a pending phone call question briefly, in English. Use the callId and questionId from the question.',
+    inputSchema: z.toJSONSchema(reply) as McpToolDefinition['tool']['inputSchema'],
+  },
+  async handler(args) {
+    const parsed = reply.safeParse(args);
+    if (!parsed.success) return invalid(parsed.error);
+    await enqueue('answer_call', parsed.data);
+    return { content: [{ type: 'text', text: 'Answer submitted.' }] };
+  },
+};
+
+registerTools([placeCall, answerCall]);
