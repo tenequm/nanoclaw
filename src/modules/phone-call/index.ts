@@ -32,7 +32,6 @@ import { mayPlaceCalls } from '../../config.js';
 import { envList } from '../../env.js';
 import { HOLD, DENY, defineGuardedAction, unguarded } from '../../guard/index.js';
 import { log } from '../../log.js';
-import { registerModuleSectionGate } from '../../project-doc-compose.js';
 import type { Session } from '../../types.js';
 import type { PhoneBrief, PhoneReport } from '../../voice-mode-phone.js';
 import {
@@ -58,9 +57,7 @@ const placeRequest = z.object({
   callee: textField(256),
   onBehalfOf: textField(256),
   language: textField(64),
-  goal: textField(4000),
-  facts: textField(4000).optional(),
-  mayAccept: textField(4000).optional(),
+  instructions: z.string().max(1500).regex(/\S/, 'Write a nonempty voice prompt'),
 });
 const answerRequest = z.object({ callId: textField(128), questionId: textField(128), answer: textField(2000) });
 const reportSchema = z.object({
@@ -364,12 +361,8 @@ registerDeliveryAction(
           question: [
             `Call ${quoteForCard(payload.callee)} at ${quoteForCard(payload.to)}?`,
             `Requested by ${quoteForCard(group.name)}, on behalf of ${quoteForCard(payload.onBehalfOf)}, in ${quoteForCard(payload.language)}.`,
-            'Goal:',
-            fenceForCard(payload.goal),
-            'May agree without asking:',
-            payload.mayAccept ? fenceForCard(payload.mayAccept) : 'only what the goal says',
-            'Facts it may give:',
-            payload.facts ? fenceForCard(payload.facts) : 'none',
+            'Voice instructions:',
+            fenceForCard(payload.instructions),
           ].join('\n'),
         });
       } catch (err) {
@@ -392,5 +385,3 @@ registerDeliveryAction(
   },
   unguarded('only the requesting session can resolve its pending phone question'),
 );
-
-registerModuleSectionGate('calls', (group) => mayPlaceCalls(group.id));

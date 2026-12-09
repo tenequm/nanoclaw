@@ -8,7 +8,7 @@ const brief = {
   to: '+12025550123',
   callee: 'Test desk',
   onBehalfOf: 'Alex',
-  goal: 'Ask about hours',
+  instructions: ' Ask about hours.\nCheck when the desk closes. ',
   language: 'en-US',
 };
 
@@ -23,14 +23,20 @@ describe('phone tools', () => {
     expect(getUndeliveredMessages()).toHaveLength(0);
   });
 
+  it('rejects missing, blank or oversized instructions before enqueuing a call', async () => {
+    for (const instructions of [undefined, '   ', 'x'.repeat(1501)]) {
+      expect((await placeCall.handler({ ...brief, instructions })).isError).toBe(true);
+    }
+    expect(getUndeliveredMessages()).toHaveLength(0);
+  });
+
   it('enqueues only the brief fields with a fresh request id', async () => {
-    const args = { ...brief, facts: 'Test fact', mayAccept: 'Only opening hours' };
-    const result = await placeCall.handler({ ...args, action: 'other', requestId: 'provided' });
+    const result = await placeCall.handler({ ...brief, action: 'other', requestId: 'provided' });
     expect(result.isError).not.toBe(true);
     const [msg] = getUndeliveredMessages();
     expect(msg.kind).toBe('system');
     expect(msg.id).not.toBe('provided');
-    expect(JSON.parse(msg.content)).toEqual({ ...args, action: 'place_call', requestId: msg.id });
+    expect(JSON.parse(msg.content)).toEqual({ ...brief, action: 'place_call', requestId: msg.id });
   });
 
   it('enqueues a nonempty answer for the named call', async () => {

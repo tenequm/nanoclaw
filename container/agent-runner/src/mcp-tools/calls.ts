@@ -23,16 +23,13 @@ const brief = z.object({
     .min(1)
     .max(256)
     .describe("The owner's first name; said aloud to the callee in the AI disclosure"),
-  goal: z
+  instructions: z
     .string()
-    .trim()
-    .min(1)
-    .max(4000)
+    .max(1500)
+    .regex(/\S/, 'Write a nonempty voice prompt')
     .describe(
-      'One outcome with the date written out, weekday and venue-local 24h time, e.g. "Table for 2 on Thursday 10 December at 20:00"; never "tomorrow"',
+      "The voice model's full system prompt, written as the phone-calls skill says. The host appends the local time, AI disclosure and payment rule.",
     ),
-  mayAccept: z.string().trim().min(1).max(4000).optional().describe('What may be agreed without asking'),
-  facts: z.string().trim().min(1).max(4000).optional().describe('Facts the voice model may give out'),
 });
 const reply = z.object({
   callId: z.string().trim().min(1).max(128),
@@ -57,7 +54,7 @@ export const placeCall: McpToolDefinition = {
   tool: {
     name: 'place_call',
     description:
-      'Tell the owner what you are about to do and call this tool. The owner approves each call on a card. A separate voice model knows only this brief. Write goal, mayAccept and facts in English. Never include payment details. The result and transcript arrive later as a phone-call message. Mid-call you may receive a question: use answer_call within the deadline in the question.',
+      'Tell the owner what you are about to do and call this tool. The owner approves each call on a card. Load the phone-calls skill first and write the system prompt for the separate voice model as it says. Never include payment details. The result and transcript arrive later as a phone-call message. Mid-call you may receive a question: use answer_call within the deadline in the question.',
     inputSchema: z.toJSONSchema(brief) as McpToolDefinition['tool']['inputSchema'],
   },
   async handler(args) {

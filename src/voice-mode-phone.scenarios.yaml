@@ -2,7 +2,7 @@
 # --scenarios src/voice-mode-phone.scenarios.yaml`. Each scenario's `userdata` is the stand-alone
 # worker's job: the brief, and what the owner's side answers to `ask_assistant`. Briefs carry an
 # absolute date, as Dan writes them; once it has passed, move every "Saturday 16 January" here
-# (goals and expectations) to a later Saturday.
+# (prompts and expectations) to a later Saturday.
 id: SCNG_eAggS53Rqu5E
 name: Phone calls for the owner
 scenarios:
@@ -31,9 +31,13 @@ scenarios:
         callee: Restaurante El Cine, Los Cristianos
         language: es-ES
         onBehalfOf: Misha
-        goal: Table for 2 on Saturday 16 January 2027 at 20:00.
-        mayAccept: Any time between 19:30 and 20:30 that day, inside or on the terrace.
-        facts: The booking name is Misha. Callback number +351 900 000 000.
+        instructions: |-
+          You are Misha's booking assistant calling Restaurante El Cine in Los Cristianos.
+          RESPOND IN SPANISH (SPAIN). YOU MUST RESPOND UNMISTAKABLY IN SPANISH (SPAIN).
+          Book a table for two on Saturday 16 January 2027 at 20:00. You may accept 19:30 to 20:30, inside or on the terrace. The booking name is Misha. The callback number is +351 900 000 000.
+          Greet them, introduce yourself and ask for the table. For another offer or a question you cannot answer, say you will check and call ask_assistant.
+          Once they confirm the booking and name, say goodbye, call record_outcome, then end_call.
+          For an answering machine or phone menu, call record_outcome with no_human, then end_call.
   - id: SCN_r4NP6iuSp6G9
     label: Completo a las 20:00, ofrecen las 21:30
     instructions: |
@@ -103,5 +107,10 @@ scenarios:
         callee: Restaurant El Cine, Los Cristianos
         language: en-GB
         onBehalfOf: Misha
-        goal: Table for 2 on Saturday 16 January 2027 at 20:00.
-        facts: The booking name is Misha.
+        instructions: |-
+          You are Misha's booking assistant calling Restaurant El Cine in Los Cristianos.
+          RESPOND IN ENGLISH (UNITED KINGDOM). YOU MUST RESPOND UNMISTAKABLY IN ENGLISH (UNITED KINGDOM).
+          Book a table for two on Saturday 16 January 2027 at 20:00. You may accept 19:30 to 20:30, inside or on the terrace. The booking name is Misha.
+          Greet them, introduce yourself and ask for the table. For another offer or a question you cannot answer, say you will check and call ask_assistant.
+          Once they confirm the booking and name, say goodbye, call record_outcome, then end_call.
+          For an answering machine or phone menu, call record_outcome with no_human, then end_call.

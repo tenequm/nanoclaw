@@ -33,7 +33,6 @@ const DEFAULT_PHONE_MODEL = 'gemini-4-live';
 const DEFAULT_PHONE_VOICE = 'Kore';
 // Native preset voices per call language; the rest use the default voice.
 const PHONE_VOICES: Record<string, string> = { 'es-ES': 'es-es-csagent-6' };
-const LANGUAGE_NAMES = new Intl.DisplayNames(['en'], { type: 'language', languageDisplay: 'standard' });
 const PHONE_RINGING_TIMEOUT_S = 40;
 const PHONE_SILENT_PICKUP_MS = 4000;
 // The trunk refused the number or our credentials: a retry cannot help, so these are failures, not "no answer".
@@ -49,12 +48,7 @@ export interface PhoneBrief {
   language: string;
   /** Whose behalf the call is on; said in the AI disclosure. */
   onBehalfOf: string;
-  /** What to achieve. */
-  goal: string;
-  /** What may be agreed without asking: time window, seating, alternatives. */
-  mayAccept?: string;
-  /** Facts that may be given out: the booking name, a callback number, allergies. */
-  facts?: string;
+  instructions: string;
 }
 
 interface PhoneOutcome {
@@ -154,22 +148,11 @@ export function phoneInstructions(brief: PhoneBrief, now = new Date()): string {
     timeZone,
   });
   const time = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone });
-  const tag = canonicalLanguage(brief.language);
-  const language = (tag && LANGUAGE_NAMES.of(tag)?.toUpperCase()) ?? brief.language;
   return [
-    `You are an AI assistant phoning ${brief.callee} on behalf of ${brief.onBehalfOf}.`,
+    brief.instructions,
+    '',
     `It is ${today}, ${time} local time.`,
-    `RESPOND IN ${language}. YOU MUST RESPOND UNMISTAKABLY IN ${language}.`,
-    '',
-    `Task: ${brief.goal}`,
-    `You may agree without asking: ${brief.mayAccept ?? 'only exactly the task'}`,
-    `Facts you may give when asked: ${brief.facts ?? 'none'}`,
-    '',
-    `1. When they answer, greet them, say you are an AI assistant calling for ${brief.onBehalfOf}, and ask for what you need.`,
-    "2. If they offer anything else, don't decline it: say you'll check and call ask_assistant. Do the same when they ask something you can't answer from the above.",
-    '3. When they have confirmed everything, including the name, say goodbye, call record_outcome, then end_call.',
-    '',
-    'Never pay or agree to a deposit, card guarantee or fee. If an answering machine or phone menu picks up, call record_outcome with no_human, then end_call.',
+    `Always say you are an AI assistant calling on behalf of ${brief.onBehalfOf}. Never pay or agree to a deposit, card guarantee or fee.`,
   ].join('\n');
 }
 
@@ -273,7 +256,7 @@ export async function runPhoneCall(
         status: z
           .enum(PHONE_OUTCOMES)
           .describe(
-            'achieved: the goal was agreed and confirmed; declined: they said no; callback: the owner has to follow up; no_human: a machine answered; other: anything else.',
+            'achieved: the task was agreed and confirmed; declined: they said no; callback: the owner has to follow up; no_human: a machine answered; other: anything else.',
           ),
         summary: z.string().describe('What was agreed or why not, in English.'),
         confirmed: z.string().optional().describe('What the person confirmed: date, time, party size, name.'),
