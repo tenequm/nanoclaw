@@ -36,20 +36,20 @@ importers:
         specifier: 2.3.0
         version: 2.3.0(grammy@1.46.0)
       '@livekit/agents':
-        specifier: 1.9.5
-        version: 1.9.5(@livekit/rtc-node@1.2.1)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5)
+        specifier: 1.11.1
+        version: 1.11.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5)
       '@livekit/agents-plugin-elevenlabs':
-        specifier: 1.9.5
-        version: 1.9.5(@livekit/agents@1.9.5(@livekit/rtc-node@1.2.1)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.1)
+        specifier: 1.11.1
+        version: 1.11.1(@livekit/agents@1.11.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.3)
       '@livekit/agents-plugin-google':
-        specifier: 1.9.5
-        version: 1.9.5(@livekit/agents@1.9.5(@livekit/rtc-node@1.2.1)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.1)(ws@8.22.1)(zod@4.6.5)
+        specifier: 1.11.1
+        version: 1.11.1(@livekit/agents@1.11.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.3)(ws@8.22.1)(zod@4.6.5)
       '@livekit/agents-plugin-silero':
-        specifier: 1.9.5
-        version: 1.9.5(@livekit/agents@1.9.5(@livekit/rtc-node@1.2.1)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.1)
+        specifier: 1.11.1
+        version: 1.11.1(@livekit/agents@1.11.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.3)
       '@livekit/rtc-node':
-        specifier: 1.2.1
-        version: 1.2.1
+        specifier: 1.2.3
+        version: 1.2.3
       '@onecli-sh/sdk':
         specifier: 2.2.1
         version: 2.2.1
@@ -75,8 +75,8 @@ importers:
         specifier: ^4.1.5
         version: 4.1.5
       livekit-server-sdk:
-        specifier: 2.19.1
-        version: 2.19.1
+        specifier: 2.20.1
+        version: 2.20.1
       mediabunny:
         specifier: 1.40.1
         version: 1.40.1
@@ -610,29 +610,29 @@ packages:
   '@jsdevtools/ono@7.1.3':
     resolution: {integrity: sha512-4JQNk+3mVzK3xh2rqd6RB4J46qUR19azEHBneZyTZM+c456qOrbbM/5xcR8huNCCcbVt7+UmizG6GuUvPvKUYg==}
 
-  '@livekit/agents-plugin-elevenlabs@1.9.5':
-    resolution: {integrity: sha512-EwlTVINC73Eb7m5RS2qjcEH9nB5D2g9ueiCwAFat0fL34DdopJ+g9RZQlAox0idtb5LEfZ5gBJsPLFmMPv8WSA==}
+  '@livekit/agents-plugin-elevenlabs@1.11.1':
+    resolution: {integrity: sha512-vDxUWkVLp9sVWsnC6rq40+YgxBEag5258vGrJyEeeiI/17kj0WPAHVA0WzsGmL/TKVN91D7sdBd4w6WIO4jUPw==}
     peerDependencies:
-      '@livekit/agents': 1.9.5
-      '@livekit/rtc-node': ^1.1.0
+      '@livekit/agents': 1.11.1
+      '@livekit/rtc-node': ^1.2.2
 
-  '@livekit/agents-plugin-google@1.9.5':
-    resolution: {integrity: sha512-Z3KSqsFEJrk7OrHKM+FbeccnqVB8rX0JNZszaHBAJOH4iD+qvBkJJBJ4iOR1DPVSJ1+JsKjuzM6DOUfWWEgldQ==}
+  '@livekit/agents-plugin-google@1.11.1':
+    resolution: {integrity: sha512-h6nZhmaYrjVwgOrQOcx8KDeyd2xRQF7HinOwOn6wpRqG5lFdkTBW9MOkdW1SUkJQIKKaCV/ysyEwdsI2WIMhtw==}
     peerDependencies:
-      '@livekit/agents': 1.9.5
-      '@livekit/rtc-node': ^1.1.0
+      '@livekit/agents': 1.11.1
+      '@livekit/rtc-node': ^1.2.2
 
-  '@livekit/agents-plugin-silero@1.9.5':
-    resolution: {integrity: sha512-UixGcVzoCyD78a6bfiKqBC+48sEUXVJsBnmLXTmZN2mDTkobGfn8ioKnqI8MLpId0dHK01hcVVSI0JVbo4T07w==}
+  '@livekit/agents-plugin-silero@1.11.1':
+    resolution: {integrity: sha512-PqEKi5m65MNuhybrVx1QMTIFjgTTHlw7bGJkV1IZPcX+5GKaUq48iGgX+pV9vbdM5DXaXI36VYmu0PfiW+S+Pg==}
     peerDependencies:
-      '@livekit/agents': 1.9.5
-      '@livekit/rtc-node': ^1.1.0
+      '@livekit/agents': 1.11.1
+      '@livekit/rtc-node': ^1.2.2
 
-  '@livekit/agents@1.9.5':
-    resolution: {integrity: sha512-Tza6Ks1PkEA+mUiKSNwMPOtWfqbeo/YdLV8pMAC/BSBNJRc4BWN68TOS8Iy5HhuCU0HcyVr57gPZQShE31+3cg==}
+  '@livekit/agents@1.11.1':
+    resolution: {integrity: sha512-o9HQnkZx5WEF2P71MQBf4c5t/nzTNcAMc/z1l95FRXCCNBNATonyYzWgz9hz3CU65kmiJrKw30nk3vrUD1PK9g==}
     hasBin: true
     peerDependencies:
-      '@livekit/rtc-node': ^1.1.0
+      '@livekit/rtc-node': ^1.2.2
       '@modelcontextprotocol/client': ^2.3.1
       zod: ^3.25.76 || ^4.1.8
     peerDependenciesMeta:
@@ -713,82 +713,82 @@ packages:
     resolution: {integrity: sha512-NBkAm31MpXyatfstI5YlaPlU2TCcvwoyghgODeieZU63TjhGM9tTHDsh10P8FP5nJ67nJLN+ZqbH3L1Pkdvpjg==}
     engines: {node: '>=18.0.0'}
 
-  '@livekit/local-inference-darwin-arm64@0.2.7':
-    resolution: {integrity: sha512-di4SAKcV/i9tCozvbtwZLBtRPAJYWCcLNNVWduqAQSaV2/klT2CZsGpoN0s7t8NamvL78q1LxzL2iJVc6pc75g==}
+  '@livekit/local-inference-darwin-arm64@0.3.2':
+    resolution: {integrity: sha512-hYODQdRiB8l0N+0xucYW+eE8BTB1IBTdGW7NfaFBwdIqGzc6eqSFNGADB6EF27hhhQhes/a6d0YwvFFSNbVkwg==}
     cpu: [arm64]
     os: [darwin]
 
-  '@livekit/local-inference-darwin-x64@0.2.7':
-    resolution: {integrity: sha512-5e2HnjLSOwh1QfHQKbAgy0HDxAZhpOMLpwcUSXWIPeQEGOu+iu0s1f8xsRvz/LWxPOsZJn0bxFkfadnh5dvPMg==}
+  '@livekit/local-inference-darwin-x64@0.3.2':
+    resolution: {integrity: sha512-nAeuEnpeSUl68RQH4pOnQAH6KR7Ni4fABOe/gnQ2PxjhbfeWOgdcBjsbgnBT59Sd9/oadONCAAVvkF8naayHKg==}
     cpu: [x64]
     os: [darwin]
 
-  '@livekit/local-inference-linux-arm64-gnu@0.2.7':
-    resolution: {integrity: sha512-zUP9RverLt66kQ9slr+T3FY1Ad9IwJ3BPnJsEB/NxUeflq5g0dbUjIjGvjBCL6DktqLRyXixEJx1J5QUKUWUsw==}
+  '@livekit/local-inference-linux-arm64-gnu@0.3.2':
+    resolution: {integrity: sha512-arFDlqIXnA3LUynzFXKHtZvS3nOJYe/XrtUODTjW5vGXemjCbXQupnnk0efkMpAD2PslmqQbT2aeQHD89jlMMA==}
     cpu: [arm64]
     os: [linux]
 
-  '@livekit/local-inference-linux-x64-gnu@0.2.7':
-    resolution: {integrity: sha512-QG/0k0BwqnSz/qMU+Z/k0411iXkbVEdZ8XMBPjZGOorVYTQuMlovYd9hkSZvgnD84o/xeAMJekC6NcXv45FlGg==}
+  '@livekit/local-inference-linux-x64-gnu@0.3.2':
+    resolution: {integrity: sha512-s9wG+h8r4nQKZj3dS2+SuJeAmnRCtIKKHI124pV86Z70g4N5JhjXR1DI7Df9/OcqOLcECWJ+nSzJ/aKBcOGghw==}
     cpu: [x64]
     os: [linux]
 
-  '@livekit/local-inference-win32-x64-msvc@0.2.7':
-    resolution: {integrity: sha512-8KB0xfDgYstfvOtAshRsL0zRkwGOIGzOI4NqGMq1HBr+3wMuCrVEjspjpHvuMHCYVzihprE9L/ivYqpXBAGrXw==}
+  '@livekit/local-inference-win32-x64-msvc@0.3.2':
+    resolution: {integrity: sha512-/nJG+ou1DaVCt4PqX42w5+v5OTFI11ro7oj01di5k7+KQ8j7su10lPtrkO70Z9t9zzorUcEwvJe8+CwgXizdOA==}
     cpu: [x64]
     os: [win32]
 
-  '@livekit/local-inference@0.2.7':
-    resolution: {integrity: sha512-3XniFtpZHiIlAgVibhIU1YDaHbh8uScYojwtqaI1Em440w+fzix3wPXLv+IPePAmuusJzvHLrEFaTwojaBLk4w==}
+  '@livekit/local-inference@0.3.2':
+    resolution: {integrity: sha512-6s19hqmoeUHyHseaq/PuxI5eg94b1JkOmW+qw/aHyzzN+pvXiOKxBDspqXglHn3ShQuUDEKIqj+WvfccajD5Xw==}
     engines: {node: '>=18.0.0'}
 
   '@livekit/mutex@1.1.1':
     resolution: {integrity: sha512-EsshAucklmpuUAfkABPxJNhzj9v2sG7JuzFDL4ML1oJQSV14sqrpTYnsaOudMAw9yOaW53NU3QQTlUQoRs4czw==}
 
-  '@livekit/protocol@1.51.0':
-    resolution: {integrity: sha512-kEDEDaFvIcp5VlYBromdSKMJMEJKfPvXPfEaJPdEz1Qgo84gZAoLF2g58CcMlVYGsjrwE5XYgQxRS5B7KuEj3w==}
+  '@livekit/protocol@1.54.1':
+    resolution: {integrity: sha512-eW6iAeKQdljAD4aDmANnV2SE0iQ06Atw2F1F4kIiy4lXaD5bNTlfAnH27B+ZKgu49Nrnn172JnRQ3WxXVBhlBQ==}
 
-  '@livekit/protocol@1.53.4':
-    resolution: {integrity: sha512-xoZ14lbPJepmA7Giyh3CaquuGqfCol2jFZJsgoUZJ52PPqY+MfKHswuY0kQgeBuCqh/dWBKfX8AaYGA16hFoew==}
+  '@livekit/protocol@1.56.0':
+    resolution: {integrity: sha512-HpC/MAyqfKLXZvQFjrtnQAOl809RUfAARxyThyrgACOvo4hh3oONOidHcwSqCT1MlyHtfWGqK7OnxnFVm93QAg==}
 
-  '@livekit/rtc-ffi-bindings-darwin-arm64@0.13.1':
-    resolution: {integrity: sha512-SIbQpLHmY5oq0hiUM9UTmlkPVLAm8TbTjnQlMWMqQLLFgmtIx+ayN2kLII5w0KIC68iK4yOjTUAeFMAJFYY5hg==}
+  '@livekit/rtc-ffi-bindings-darwin-arm64@0.15.0':
+    resolution: {integrity: sha512-oCtNfA1/HcjU59yL9OvBCNFf+151JCJipbyAL2RByA93NncuDrWV828T78b7JpY5pBJlTefr+cvIpaQQtGTo9Q==}
     engines: {node: '>= 18'}
     cpu: [arm64]
     os: [darwin]
 
-  '@livekit/rtc-ffi-bindings-darwin-x64@0.13.1':
-    resolution: {integrity: sha512-+gkitypx0mvtbUxlgnokr1wujFMuVW44q6Bev6AozkfCqpSBnO2bFqwJQo4sGY3UNl9Rq6TElcKPQ813LJu1UA==}
+  '@livekit/rtc-ffi-bindings-darwin-x64@0.15.0':
+    resolution: {integrity: sha512-7gGdExgL3G74nsWZxNK/wFNYIfhosiCHHE4UNbPyCMiUwoHsHvZOln+me7kLR3QlApWX3IkwZus7AvJTrMwtlQ==}
     engines: {node: '>= 18'}
     cpu: [x64]
     os: [darwin]
 
-  '@livekit/rtc-ffi-bindings-linux-arm64-gnu@0.13.1':
-    resolution: {integrity: sha512-rnWm3ekPXfHvO18CeRahQw4SF+YPiY3eUVHSbDqHPTTO3ohIfOT09qpC1otbaPm5gQYaQPuM0wUpLXDOPhgG0Q==}
+  '@livekit/rtc-ffi-bindings-linux-arm64-gnu@0.15.0':
+    resolution: {integrity: sha512-YndyCJV54uohq0G4xcamTeVyp4edwXFcJ98c5liAVshpPXfKo9WCAEMdLzNkpgBvlJfGnM52Pmy41j4aaQT1dw==}
     engines: {node: '>= 18'}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@livekit/rtc-ffi-bindings-linux-x64-gnu@0.13.1':
-    resolution: {integrity: sha512-jp3CQdwb8gjh/sIL4ur6bVQiQARBnJkZp8sbifbXqWqpYX9lXMvEX5KomPCfsQrHfcuNwYHV4OjrXPXvc5+SEw==}
+  '@livekit/rtc-ffi-bindings-linux-x64-gnu@0.15.0':
+    resolution: {integrity: sha512-LwkpWwVwsAqnU3wzZYjRu1L/0tKLFwQ3/Doc9NQ9b1G5m+iiuuFr3+guz7dEMPBH64L68sX8kjls4uI2jbxP/Q==}
     engines: {node: '>= 18'}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@livekit/rtc-ffi-bindings-win32-x64-msvc@0.13.1':
-    resolution: {integrity: sha512-GbEfjBixFbxVx4iWr5J65cIVEdRirzcBdWr17eY2R18qTsr4VVr6mzmorUCq/jwysqE+Sl+d1QWR7oBDQPxbjw==}
+  '@livekit/rtc-ffi-bindings-win32-x64-msvc@0.15.0':
+    resolution: {integrity: sha512-2i1RpvZtEM5Q9R/7sKjbBgoNIH+GxfZyUUZc5FoI+Rtz3t2V7UE179Wwp0bKqM9jJ/O10UvGQeNrMjjRuckHnA==}
     engines: {node: '>= 18'}
     cpu: [x64]
     os: [win32]
 
-  '@livekit/rtc-ffi-bindings@0.13.1':
-    resolution: {integrity: sha512-bcE1N/lr6SNvOKP4eOxBQNuplJMX21Tbe0nyMhV9Cj/wpXCXCjw3eScwyg1R0M32hKvWpoiJDv+EVVmg13Wq1Q==}
+  '@livekit/rtc-ffi-bindings@0.15.0':
+    resolution: {integrity: sha512-RPK2Iu7TsyUbiYZHOeheLenLFLY9ur4fvgn0h9tGnQOpjt6h1w/PgrTxU8C3+B9QGSVSl2IvOb5IUVcd9zhLQw==}
     engines: {node: '>= 18'}
 
-  '@livekit/rtc-node@1.2.1':
-    resolution: {integrity: sha512-Hb1JwzADVfEojEGXMz/WylXjeQQWzHDOKUfOq7clrOsMecqif249CBcWJTwhikSlyI56NzhCOnVlK1/Q3grX1A==}
+  '@livekit/rtc-node@1.2.3':
+    resolution: {integrity: sha512-Fe8r/6kzE/GK++w/RyM3rD3ylT5a+g/CfGE1a9DBcNvwCg4O+nvVe3I1CWVK63o2O/PfOyiMTMpuDV/sLETRPA==}
     engines: {node: '>= 18'}
 
   '@livekit/throws-transformer@0.1.8':
@@ -1717,6 +1717,7 @@ packages:
   glob@13.0.7:
     resolution: {integrity: sha512-wfsFgXQ8A3SEI9XGf7Nl3Y9l7ffSrGh7SUCT7vU/2CzYPep9kjxAn1S40F9OPKxAMGCVl7HtNlJhrCJUeUq83g==}
     engines: {node: 18 || 20 || >=22}
+    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
 
   global-agent@3.0.0:
     resolution: {integrity: sha512-PT6XReJ+D07JvGoxQMkT6qji/jVNfX/h364XHZOWeRzy64sSFr+xJ5OX7LI3b4MPQzdL4H8Y8M0xzPpsVMwA8Q==}
@@ -1973,8 +1974,8 @@ packages:
     resolution: {integrity: sha512-WkUDrojuJs0xkgGf2udWxa3yGBRxPtxUkB79i6aCZLRgc7PM8fZe9TosfPDcvEpQZbuFASnHYmRLBLUbmLOIIA==}
     engines: {node: '>= 12.0.0'}
 
-  livekit-server-sdk@2.19.1:
-    resolution: {integrity: sha512-tqjM5oPDDNBrkb/64YReta9UWP32l1a2m0HHXq8WOuEzwxh4zsaXjeZZtPG4Er4eVAk4kjR+EMxH7lPKzg1g6g==}
+  livekit-server-sdk@2.20.1:
+    resolution: {integrity: sha512-41/6Piz6emgjco9+kXbiu98qsuoOKbCE4tUZMcBan0r1b5phoCiuLYoanLDAd74Cd0i6GNaUn6KLb8hR1lDhCw==}
     engines: {node: '>=19'}
 
   locate-path@6.0.0:
@@ -3127,22 +3128,22 @@ snapshots:
 
   '@jsdevtools/ono@7.1.3': {}
 
-  '@livekit/agents-plugin-elevenlabs@1.9.5(@livekit/agents@1.9.5(@livekit/rtc-node@1.2.1)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.1)':
+  '@livekit/agents-plugin-elevenlabs@1.11.1(@livekit/agents@1.11.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.3)':
     dependencies:
-      '@livekit/agents': 1.9.5(@livekit/rtc-node@1.2.1)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5)
+      '@livekit/agents': 1.11.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5)
       '@livekit/mutex': 1.1.1
-      '@livekit/rtc-node': 1.2.1
+      '@livekit/rtc-node': 1.2.3
       ws: 8.22.1
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
-  '@livekit/agents-plugin-google@1.9.5(@livekit/agents@1.9.5(@livekit/rtc-node@1.2.1)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.1)(ws@8.22.1)(zod@4.6.5)':
+  '@livekit/agents-plugin-google@1.11.1(@livekit/agents@1.11.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.3)(ws@8.22.1)(zod@4.6.5)':
     dependencies:
       '@google/genai': 2.32.0
-      '@livekit/agents': 1.9.5(@livekit/rtc-node@1.2.1)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5)
+      '@livekit/agents': 1.11.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5)
       '@livekit/mutex': 1.1.1
-      '@livekit/rtc-node': 1.2.1
+      '@livekit/rtc-node': 1.2.3
       '@types/json-schema': 7.0.15
       google-auth-library: 10.9.1
       json-schema: 0.4.0
@@ -3158,25 +3159,25 @@ snapshots:
       - ws
       - zod
 
-  '@livekit/agents-plugin-silero@1.9.5(@livekit/agents@1.9.5(@livekit/rtc-node@1.2.1)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.1)':
+  '@livekit/agents-plugin-silero@1.11.1(@livekit/agents@1.11.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.3)':
     dependencies:
-      '@livekit/agents': 1.9.5(@livekit/rtc-node@1.2.1)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5)
-      '@livekit/rtc-node': 1.2.1
+      '@livekit/agents': 1.11.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5)
+      '@livekit/rtc-node': 1.2.3
       onnxruntime-node: 1.24.3
       ws: 8.22.1
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
-  '@livekit/agents@1.9.5(@livekit/rtc-node@1.2.1)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5)':
+  '@livekit/agents@1.11.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5)':
     dependencies:
       '@bufbuild/protobuf': 1.10.1
       '@livekit/av': 10.1.0
       '@livekit/blingfire': 1.2.0
-      '@livekit/local-inference': 0.2.7
+      '@livekit/local-inference': 0.3.2
       '@livekit/mutex': 1.1.1
-      '@livekit/protocol': 1.53.4
-      '@livekit/rtc-node': 1.2.1
+      '@livekit/protocol': 1.56.0
+      '@livekit/rtc-node': 1.2.3
       '@livekit/throws-transformer': 0.1.8(typescript@6.0.3)
       '@livekit/typed-emitter': 3.0.0
       '@opentelemetry/api': 1.10.0
@@ -3200,7 +3201,7 @@ snapshots:
       heap-js: 2.7.1
       json-schema: 0.4.0
       jsonrepair: 3.15.0
-      livekit-server-sdk: 2.19.1
+      livekit-server-sdk: 2.20.1
       ofetch: 1.5.1
       openai: 6.49.0(ws@8.22.1)(zod@4.6.5)
       pidusage: 4.1.0
@@ -3276,71 +3277,71 @@ snapshots:
       '@livekit/blingfire-linux-x64-musl': 1.2.0
       '@livekit/blingfire-win32-x64-msvc': 1.2.0
 
-  '@livekit/local-inference-darwin-arm64@0.2.7':
+  '@livekit/local-inference-darwin-arm64@0.3.2':
     optional: true
 
-  '@livekit/local-inference-darwin-x64@0.2.7':
+  '@livekit/local-inference-darwin-x64@0.3.2':
     optional: true
 
-  '@livekit/local-inference-linux-arm64-gnu@0.2.7':
+  '@livekit/local-inference-linux-arm64-gnu@0.3.2':
     optional: true
 
-  '@livekit/local-inference-linux-x64-gnu@0.2.7':
+  '@livekit/local-inference-linux-x64-gnu@0.3.2':
     optional: true
 
-  '@livekit/local-inference-win32-x64-msvc@0.2.7':
+  '@livekit/local-inference-win32-x64-msvc@0.3.2':
     optional: true
 
-  '@livekit/local-inference@0.2.7':
+  '@livekit/local-inference@0.3.2':
     dependencies:
       node-gyp-build: 4.8.4
     optionalDependencies:
-      '@livekit/local-inference-darwin-arm64': 0.2.7
-      '@livekit/local-inference-darwin-x64': 0.2.7
-      '@livekit/local-inference-linux-arm64-gnu': 0.2.7
-      '@livekit/local-inference-linux-x64-gnu': 0.2.7
-      '@livekit/local-inference-win32-x64-msvc': 0.2.7
+      '@livekit/local-inference-darwin-arm64': 0.3.2
+      '@livekit/local-inference-darwin-x64': 0.3.2
+      '@livekit/local-inference-linux-arm64-gnu': 0.3.2
+      '@livekit/local-inference-linux-x64-gnu': 0.3.2
+      '@livekit/local-inference-win32-x64-msvc': 0.3.2
 
   '@livekit/mutex@1.1.1': {}
 
-  '@livekit/protocol@1.51.0':
+  '@livekit/protocol@1.54.1':
     dependencies:
       '@bufbuild/protobuf': 1.10.1
 
-  '@livekit/protocol@1.53.4':
+  '@livekit/protocol@1.56.0':
     dependencies:
       '@bufbuild/protobuf': 1.10.1
 
-  '@livekit/rtc-ffi-bindings-darwin-arm64@0.13.1':
+  '@livekit/rtc-ffi-bindings-darwin-arm64@0.15.0':
     optional: true
 
-  '@livekit/rtc-ffi-bindings-darwin-x64@0.13.1':
+  '@livekit/rtc-ffi-bindings-darwin-x64@0.15.0':
     optional: true
 
-  '@livekit/rtc-ffi-bindings-linux-arm64-gnu@0.13.1':
+  '@livekit/rtc-ffi-bindings-linux-arm64-gnu@0.15.0':
     optional: true
 
-  '@livekit/rtc-ffi-bindings-linux-x64-gnu@0.13.1':
+  '@livekit/rtc-ffi-bindings-linux-x64-gnu@0.15.0':
     optional: true
 
-  '@livekit/rtc-ffi-bindings-win32-x64-msvc@0.13.1':
+  '@livekit/rtc-ffi-bindings-win32-x64-msvc@0.15.0':
     optional: true
 
-  '@livekit/rtc-ffi-bindings@0.13.1':
+  '@livekit/rtc-ffi-bindings@0.15.0':
     dependencies:
       '@bufbuild/protobuf': 1.10.1
     optionalDependencies:
-      '@livekit/rtc-ffi-bindings-darwin-arm64': 0.13.1
-      '@livekit/rtc-ffi-bindings-darwin-x64': 0.13.1
-      '@livekit/rtc-ffi-bindings-linux-arm64-gnu': 0.13.1
-      '@livekit/rtc-ffi-bindings-linux-x64-gnu': 0.13.1
-      '@livekit/rtc-ffi-bindings-win32-x64-msvc': 0.13.1
+      '@livekit/rtc-ffi-bindings-darwin-arm64': 0.15.0
+      '@livekit/rtc-ffi-bindings-darwin-x64': 0.15.0
+      '@livekit/rtc-ffi-bindings-linux-arm64-gnu': 0.15.0
+      '@livekit/rtc-ffi-bindings-linux-x64-gnu': 0.15.0
+      '@livekit/rtc-ffi-bindings-win32-x64-msvc': 0.15.0
 
-  '@livekit/rtc-node@1.2.1':
+  '@livekit/rtc-node@1.2.3':
     dependencies:
       '@datastructures-js/deque': 1.0.8
       '@livekit/mutex': 1.1.1
-      '@livekit/rtc-ffi-bindings': 0.13.1
+      '@livekit/rtc-ffi-bindings': 0.15.0
       '@livekit/typed-emitter': 3.0.0
       pino: 9.14.0
       pino-pretty: 13.2.0
@@ -4507,10 +4508,10 @@ snapshots:
       lightningcss-win32-arm64-msvc: 1.33.0
       lightningcss-win32-x64-msvc: 1.33.0
 
-  livekit-server-sdk@2.19.1:
+  livekit-server-sdk@2.20.1:
     dependencies:
       '@bufbuild/protobuf': 1.10.1
-      '@livekit/protocol': 1.51.0
+      '@livekit/protocol': 1.54.1
       jose: 5.10.0
 
   locate-path@6.0.0:
