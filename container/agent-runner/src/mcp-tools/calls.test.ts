@@ -107,6 +107,19 @@ describe('phone_status', () => {
     }
   });
 
+  it('keeps calls with unavailable numbers alongside calls with both numbers', async () => {
+    fetchSpy
+      .mockResolvedValueOnce(Response.json(balance))
+      .mockResolvedValueOnce(
+        Response.json({ calls: [call, { ...call, to: null, from: null, start_time: '', duration: '' }] }),
+      );
+    const text = await statusText();
+    expect(text).toContain('to +12025550123 | from +12025550124');
+    expect(text).toContain(
+      'start pending | to unknown | from unknown | duration pending | completed | cost 0.01230 USD',
+    );
+  });
+
   it.each([401, 403])('keeps recent calls when the balance grant is missing (%i)', async (status) => {
     fetchSpy.mockResolvedValueOnce(new Response(null, { status })).mockResolvedValueOnce(Response.json({ calls: [] }));
     expect(await statusText()).toBe('Twilio balance: not granted through the gateway.\nNo recent calls.');

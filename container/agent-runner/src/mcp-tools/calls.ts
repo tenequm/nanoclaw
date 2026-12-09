@@ -67,8 +67,8 @@ const balanceResponse = z.object({ balance: z.string(), currency: z.string() });
 const callsResponse = z.object({
   calls: z.array(
     z.object({
-      to: z.string(),
-      from: z.string(),
+      to: z.string().nullable(),
+      from: z.string().nullable(),
       start_time: z.string().nullable(),
       duration: z.string().nullable(),
       status: z.string(),
@@ -119,10 +119,10 @@ export const phoneStatus: McpToolDefinition = {
                 ? 'cost pending'
                 : `cost ${call.price.replace(/^-/, '')} ${call.price_unit ?? 'unit unknown'}`;
             return [
-              call.start_time ?? 'start pending',
-              `to ${call.to}`,
-              `from ${call.from}`,
-              call.duration === null ? 'duration pending' : `${call.duration}s`,
+              call.start_time || 'start pending',
+              `to ${call.to || 'unknown'}`,
+              `from ${call.from || 'unknown'}`,
+              call.duration ? `${call.duration}s` : 'duration pending',
               call.status,
               cost,
             ].join(' | ');
