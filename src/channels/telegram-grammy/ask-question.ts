@@ -10,6 +10,7 @@
 import { InlineKeyboard } from 'grammy';
 
 import type { NormalizedOption, OptionStyle } from '../ask-question.js';
+import type { ResponseOutcome } from '../../response-registry.js';
 
 const CALLBACK_DATA_LIMIT = 64;
 
@@ -77,6 +78,28 @@ export function composeSelectedCard(
   return render?.title
     ? `${render.title}\n\n${selectedLabel}${byLine}`
     : `${currentText}\n\n${selectedLabel}${byLine}`.trim();
+}
+
+/** Matches chat-sdk-bridge's resolution for a card whose request is gone. */
+const CLOSED_RESOLUTION = 'No longer available';
+
+/**
+ * The card body once the host has decided on a click, or null to leave the card
+ * as it is: only an accepted click shows the choice, and a closed request says it
+ * is gone. A refused click keeps its buttons; an ignored one (already decided,
+ * expired, not ours) changes nothing.
+ */
+export function resolvedCardBody(
+  outcome: ResponseOutcome | undefined,
+  render: { title: string; options: readonly NormalizedOption[] } | undefined,
+  selectedValue: string,
+  currentText: string,
+  actorName: string,
+): string | null {
+  if (outcome === 'accepted') return composeSelectedCard(render, selectedValue, currentText, actorName);
+  if (outcome === 'closed')
+    return composeSelectedCard(render && { ...render, options: [] }, CLOSED_RESOLUTION, currentText, '');
+  return null;
 }
 
 /** Parse the `ncq:<questionId>:<value>` callback data produced by the keyboard. */
