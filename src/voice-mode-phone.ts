@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 
 import { type JobContext, ServerOptions, cli, defineAgent, llm, voice } from '@livekit/agents';
 import * as google from '@livekit/agents-plugin-google';
-import { FunctionResponseScheduling, StartSensitivity } from '@google/genai';
+import { Behavior, FunctionResponseScheduling, StartSensitivity } from '@google/genai';
 import { RoomEvent } from '@livekit/rtc-node';
 import { SipCallError, SipClient } from 'livekit-server-sdk';
 import { z } from 'zod';
@@ -33,12 +33,7 @@ const DEFAULT_PHONE_MODEL = 'gemini-4-live';
 const DEFAULT_PHONE_VOICE = 'Kore';
 // Native preset voices per call language; the rest use the default voice.
 const PHONE_VOICES: Record<string, string> = { 'es-ES': 'es-es-csagent-6' };
-const LANGUAGE_NAMES: Record<string, string> = {
-  'es-ES': 'SPANISH (SPAIN)',
-  'pt-PT': 'PORTUGUESE (PORTUGAL)',
-  'en-GB': 'ENGLISH (UK)',
-  'en-US': 'ENGLISH (US)',
-};
+const LANGUAGE_NAMES = new Intl.DisplayNames(['en'], { type: 'language', languageDisplay: 'standard' });
 const PHONE_RINGING_TIMEOUT_S = 40;
 const PHONE_SILENT_PICKUP_MS = 4000;
 // The trunk refused the number or our credentials: a retry cannot help, so these are failures, not "no answer".
@@ -105,6 +100,15 @@ export function venueTimeZone(to: string): string {
   return 'Europe/Madrid';
 }
 
+/** The brief's language as a canonical BCP-47 tag (`es-es` becomes `es-ES`); undefined when it is not one. */
+function canonicalLanguage(language: string): string | undefined {
+  try {
+    return Intl.getCanonicalLocales(language)[0];
+  } catch {
+    return undefined;
+  }
+}
+
 export function phoneInstructions(brief: PhoneBrief, now = new Date()): string {
   const timeZone = venueTimeZone(brief.to);
   const today = now.toLocaleDateString('en-GB', {
@@ -115,7 +119,8 @@ export function phoneInstructions(brief: PhoneBrief, now = new Date()): string {
     timeZone,
   });
   const time = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone });
-  const language = LANGUAGE_NAMES[brief.language] ?? brief.language;
+  const tag = canonicalLanguage(brief.language);
+  const language = (tag && LANGUAGE_NAMES.of(tag)?.toUpperCase()) ?? brief.language;
   return [
     `You are an AI assistant phoning ${brief.callee} on behalf of ${brief.onBehalfOf}.`,
     `It is ${today}, ${time} local time.`,
@@ -222,7 +227,7 @@ export async function runPhoneCall(
           });
         return answer
           ? `The owner's assistant answers: ${answer}`
-          : 'No answer came. Do not commit to anything outside the brief: say the owner will confirm by phone, and record a callback.';
+          : 'No answer came. Do not commit to anything outside the task: say the owner will confirm by phone, and record a callback.';
       },
     });
     const recordOutcome = llm.tool({
@@ -259,7 +264,7 @@ export async function runPhoneCall(
       llm: new google.realtime.RealtimeModel({
         model: deps.model ?? DEFAULT_PHONE_MODEL,
         apiKey: deps.geminiKey,
-        voice: deps.voice ?? PHONE_VOICES[brief.language] ?? DEFAULT_PHONE_VOICE,
+        voice: deps.voice ?? PHONE_VOICES[canonicalLanguage(brief.language) ?? ''] ?? DEFAULT_PHONE_VOICE,
         language: brief.language,
         // A short "okay" from the callee should not cut the voice off mid-sentence.
         realtimeInputConfig: {
@@ -268,6 +273,9 @@ export async function runPhoneCall(
             prefixPaddingMs: 300,
           },
         },
+        // The plugin defaults to NON_BLOCKING only for some models, and Gemini ignores response scheduling
+        // (SILENT for record_outcome and end_call) on BLOCKING tools; pin it for VOICE_MODE_PHONE_MODEL overrides.
+        toolBehavior: Behavior.NON_BLOCKING,
         // The assistant's answer is spoken once the voice has finished its current sentence.
         toolResponseScheduling: FunctionResponseScheduling.WHEN_IDLE,
       }),

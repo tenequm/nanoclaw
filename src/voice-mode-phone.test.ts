@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 
+import { Behavior } from '@google/genai';
 import { voice } from '@livekit/agents';
 import { RoomEvent } from '@livekit/rtc-node';
 import { SipCallError, SipClient } from 'livekit-server-sdk';
@@ -8,13 +9,19 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { phoneInstructions, runPhoneCall, sipDial, venueTimeZone, type PhoneReport } from './voice-mode-phone.js';
 
 const session = Object.assign(new EventEmitter(), { start: vi.fn(), generateReply: vi.fn() });
+const agentOptions: { tools: Array<{ name: string; execute: (args: object, run: never) => Promise<unknown> }> }[] = [];
+const modelOptions: { voice?: string; toolBehavior?: Behavior }[] = [];
 vi.mock('@livekit/agents', async (importOriginal) => {
   const agents = await importOriginal<typeof import('@livekit/agents')>();
   return {
     ...agents,
     voice: {
       ...agents.voice,
-      Agent: class {},
+      Agent: class {
+        constructor(options: (typeof agentOptions)[number]) {
+          agentOptions.push(options);
+        }
+      },
       AgentSession: class {
         constructor() {
           return session;
@@ -23,7 +30,15 @@ vi.mock('@livekit/agents', async (importOriginal) => {
     },
   };
 });
-vi.mock('@livekit/agents-plugin-google', () => ({ realtime: { RealtimeModel: class {} } }));
+vi.mock('@livekit/agents-plugin-google', () => ({
+  realtime: {
+    RealtimeModel: class {
+      constructor(options: (typeof modelOptions)[number]) {
+        modelOptions.push(options);
+      }
+    },
+  },
+}));
 
 const brief = { to: '+12025550123', language: 'en', goal: 'Ask about hours', callee: 'Desk', onBehalfOf: 'Alex' };
 function setup() {
@@ -51,6 +66,8 @@ afterEach(() => {
   session.removeAllListeners();
   session.start.mockReset();
   session.generateReply.mockClear();
+  agentOptions.length = 0;
+  modelOptions.length = 0;
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
@@ -213,4 +230,39 @@ it.each([
   ['+351296123456', 'Atlantic/Azores'],
 ])('places %s in %s', (to, zone) => {
   expect(venueTimeZone(to)).toBe(zone);
+});
+
+it('hangs up on end_call only once the goodbye has played, with the recorded outcome', async () => {
+  const { ctx, deps, job } = setup();
+  const running = runPhoneCall(ctx, deps);
+  await vi.advanceTimersByTimeAsync(0);
+  const tools = new Map(agentOptions[0].tools.map((tool) => [tool.name, tool]));
+  const outcome = { status: 'achieved', summary: 'Booked' };
+  const done: Array<() => void> = [];
+  const run = { ctx: { speechHandle: { addDoneCallback: (cb: () => void) => done.push(cb) } } };
+  for (const name of ['record_outcome', 'end_call'])
+    expect(await tools.get(name)!.execute(name === 'end_call' ? {} : outcome, run as never)).toMatchObject({
+      replyRequired: false,
+    });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(deps.report).not.toHaveBeenCalled();
+  done.forEach((cb) => cb());
+  await running;
+  expect(deps.report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: 'answered', outcome }));
+  expect(job.deleteRoom).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ['es-ES', 'es-es-csagent-6', 'SPANISH (SPAIN)'],
+  ['es-es', 'es-es-csagent-6', 'SPANISH (SPAIN)'],
+  ['pt-PT', 'Kore', 'PORTUGUESE (PORTUGAL)'],
+  ['Spanish please', 'Kore', 'Spanish please'],
+])('speaks %s with voice %s, named %s, and pins non-blocking tools', async (language, voiceName, name) => {
+  const { ctx, deps } = setup();
+  const running = runPhoneCall(ctx, { ...deps, brief: { ...brief, language } });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(modelOptions[0]).toMatchObject({ voice: voiceName, toolBehavior: Behavior.NON_BLOCKING });
+  expect(phoneInstructions({ ...brief, language })).toContain(`RESPOND IN ${name}.`);
+  session.emit(voice.AgentSessionEventTypes.Close);
+  await running;
 });
