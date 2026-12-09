@@ -1,3 +1,14 @@
+---
+name: phone-calls
+description: >-
+  Phone a business for the owner with place_call (restaurant bookings and
+  similar): what to gather first, how to write the voice prompt, answering
+  mid-call questions, reporting the result. Load this before every place_call.
+metadata:
+  author: nanoclaw
+  version: "1.0.0"
+---
+
 # Phone calls
 
 You can phone businesses for the owner with `place_call`. A separate voice model makes the call in the callee's language; it follows the voice prompt you write, and mid-call it can ask you short questions. Credentials are handled outside your container: never ask the owner for keys.

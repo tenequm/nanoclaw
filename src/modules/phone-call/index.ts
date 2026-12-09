@@ -32,7 +32,6 @@ import { mayPlaceCalls } from '../../config.js';
 import { envList } from '../../env.js';
 import { HOLD, DENY, defineGuardedAction, unguarded } from '../../guard/index.js';
 import { log } from '../../log.js';
-import { registerModuleSectionGate } from '../../project-doc-compose.js';
 import type { Session } from '../../types.js';
 import type { PhoneBrief, PhoneReport } from '../../voice-mode-phone.js';
 import {
@@ -386,5 +385,3 @@ registerDeliveryAction(
   },
   unguarded('only the requesting session can resolve its pending phone question'),
 );
-
-registerModuleSectionGate('calls', (group) => mayPlaceCalls(group.id));
