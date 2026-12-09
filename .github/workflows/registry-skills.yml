@@ -215,6 +215,9 @@ jobs:
   # combined-channels and old-channel-refresh stay out of `registry gate` until
   # they have a green track record: a red channels tip must not block every main PR.
   combined-channels:
+    # A fork's core carries its own installed channel files, and this installs
+    # every channel skill over them, ones the fork removed included.
+    if: github.repository == 'nanocoai/nanoclaw'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
