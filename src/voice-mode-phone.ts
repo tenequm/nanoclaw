@@ -109,6 +109,41 @@ function canonicalLanguage(language: string): string | undefined {
   }
 }
 
+type GeminiSessionInternals = {
+  pendingToolCallIds: Set<string>;
+  startNewGeneration(): void;
+  handleInputSpeechStarted(): void;
+};
+
+/**
+ * agents-plugin-google 1.11.1 ends a generation at each tool call and takes every generation Gemini then opens on its
+ * own for the callee speaking (livekit/agents-js#2593), so a mid-sentence record_outcome or end_call cut the agent's
+ * own sentence. While a tool call is pending, only Gemini's `interrupted` counts as the callee speaking.
+ */
+function keepOwnSpeechAcrossToolCalls(model: google.realtime.RealtimeModel): google.realtime.RealtimeModel {
+  const openSession = model.session;
+  model.session = (...args) => {
+    const session = openSession.apply(model, args);
+    const internals = session as unknown as GeminiSessionInternals;
+    const startNewGeneration = internals.startNewGeneration;
+    const speechStarted = internals.handleInputSpeechStarted;
+    let ownTurn = false;
+    internals.startNewGeneration = () => {
+      ownTurn = internals.pendingToolCallIds.size > 0;
+      try {
+        startNewGeneration.call(session);
+      } finally {
+        ownTurn = false;
+      }
+    };
+    internals.handleInputSpeechStarted = () => {
+      if (!ownTurn) speechStarted.call(session);
+    };
+    return session;
+  };
+  return model;
+}
+
 export function phoneInstructions(brief: PhoneBrief, now = new Date()): string {
   const timeZone = venueTimeZone(brief.to);
   const today = now.toLocaleDateString('en-GB', {
@@ -131,7 +166,7 @@ export function phoneInstructions(brief: PhoneBrief, now = new Date()): string {
     `Facts you may give when asked: ${brief.facts ?? 'none'}`,
     '',
     `1. When they answer, greet them, say you are an AI assistant calling for ${brief.onBehalfOf}, and ask for what you need.`,
-    "2. If they offer something outside what you may agree to, or ask something you can't answer from the above, say you'll check and call ask_assistant.",
+    "2. If they offer anything else, don't decline it: say you'll check and call ask_assistant. Do the same when they ask something you can't answer from the above.",
     '3. When they have confirmed everything, including the name, say goodbye, call record_outcome, then end_call.',
     '',
     'Never pay or agree to a deposit, card guarantee or fee. If an answering machine or phone menu picks up, call record_outcome with no_human, then end_call.',
@@ -261,24 +296,26 @@ export async function runPhoneCall(
     });
 
     const session = new voice.AgentSession({
-      llm: new google.realtime.RealtimeModel({
-        model: deps.model ?? DEFAULT_PHONE_MODEL,
-        apiKey: deps.geminiKey,
-        voice: deps.voice ?? PHONE_VOICES[canonicalLanguage(brief.language) ?? ''] ?? DEFAULT_PHONE_VOICE,
-        language: brief.language,
-        // A short "okay" from the callee should not cut the voice off mid-sentence.
-        realtimeInputConfig: {
-          automaticActivityDetection: {
-            startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_LOW,
-            prefixPaddingMs: 300,
+      llm: keepOwnSpeechAcrossToolCalls(
+        new google.realtime.RealtimeModel({
+          model: deps.model ?? DEFAULT_PHONE_MODEL,
+          apiKey: deps.geminiKey,
+          voice: deps.voice ?? PHONE_VOICES[canonicalLanguage(brief.language) ?? ''] ?? DEFAULT_PHONE_VOICE,
+          language: brief.language,
+          // A short "okay" from the callee should not cut the voice off mid-sentence.
+          realtimeInputConfig: {
+            automaticActivityDetection: {
+              startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_LOW,
+              prefixPaddingMs: 300,
+            },
           },
-        },
-        // The plugin defaults to NON_BLOCKING only for some models, and Gemini ignores response scheduling
-        // (SILENT for record_outcome and end_call) on BLOCKING tools; pin it for VOICE_MODE_PHONE_MODEL overrides.
-        toolBehavior: Behavior.NON_BLOCKING,
-        // The assistant's answer is spoken once the voice has finished its current sentence.
-        toolResponseScheduling: FunctionResponseScheduling.WHEN_IDLE,
-      }),
+          // The plugin defaults to NON_BLOCKING only for some models, and Gemini ignores response scheduling
+          // (SILENT for record_outcome and end_call) on BLOCKING tools; pin it for VOICE_MODE_PHONE_MODEL overrides.
+          toolBehavior: Behavior.NON_BLOCKING,
+          // The assistant's answer is spoken once the voice has finished its current sentence.
+          toolResponseScheduling: FunctionResponseScheduling.WHEN_IDLE,
+        }),
+      ),
     });
     session.on(voice.AgentSessionEventTypes.ConversationItemAdded, ({ item }) => {
       if (item.type !== 'message' || (item.role !== 'assistant' && item.role !== 'user')) return;
