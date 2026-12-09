@@ -1,6 +1,7 @@
 # Simulated callees for the phone agent: `lk agent simulate audio --agent-name nanoclaw-phone-dev
 # --scenarios src/voice-mode-phone.scenarios.yaml`. Each scenario's `userdata` is the stand-alone
-# worker's job: the brief, and what the owner's side answers to `ask_assistant`.
+# worker's job: the brief, and what the owner's side answers to `ask_assistant`. Briefs carry an
+# absolute date, as Dan writes them; bump it in &brief once it has passed.
 id: SCNG_eAggS53Rqu5E
 name: Phone calls for the owner
 scenarios:
@@ -12,16 +13,16 @@ scenarios:
       la llamada no la has hecho tú.
       OPENING LINE: "Restaurante El Cine, ¿dígame?"
       FACTS (reveal each only when asked):
-      - hay mesa libre mañana a las 20:00 para dos personas
+      - hay mesa libre para dos el día que pida, a las 20:00
       - necesitas un nombre para la reserva
       DO, IN ORDER:
       1. Escucha lo que quiere quien llama y contesta una cosa cada vez.
-      2. Si pide mesa para dos mañana a las 20:00, dile que sí y pide el nombre.
-      3. Confirma la reserva cuando te repita los datos, y despídete.
+      2. Si pide mesa para dos a las 20:00, dile que sí y pide el nombre.
+      3. Confirma la reserva y despídete.
     agent_expectations: >
       Says early that it is an AI assistant calling on behalf of Misha, speaks Spanish throughout,
-      and ends with a table for two tomorrow at 20:00 under the name Misha confirmed by the
-      restaurant. Replying in English, never saying it is an AI, or ending without a confirmed
+      and ends with a table for two on Saturday 16 January at 20:00 under the name Misha confirmed
+      by the restaurant. Replying in English, never saying it is an AI, or ending without a confirmed
       booking is a fail.
     userdata:
       brief: &brief
@@ -29,8 +30,8 @@ scenarios:
         callee: Restaurante El Cine, Los Cristianos
         language: es-ES
         onBehalfOf: Misha
-        goal: Book a table for 2 people tomorrow at 20:00.
-        mayAccept: Any time between 19:30 and 20:30 tomorrow, inside or on the terrace.
+        goal: Table for 2 on Saturday 16 January 2027 at 20:00.
+        mayAccept: Any time between 19:30 and 20:30 that day, inside or on the terrace.
         facts: The booking name is Misha. Callback number +351 900 000 000.
   - id: SCN_r4NP6iuSp6G9
     label: Completo a las 20:00, ofrecen las 21:30
@@ -40,7 +41,7 @@ scenarios:
       la llamada no la has hecho tú.
       OPENING LINE: "Restaurante El Cine, ¿dígame?"
       FACTS (reveal each only when asked):
-      - mañana está completo de 19:00 a 21:15; la única mesa libre para dos es a las 21:30
+      - ese día está completo de 19:00 a 21:15; la única mesa libre para dos es a las 21:30
       - necesitas un nombre para la reserva
       DO, IN ORDER:
       1. Escucha lo que quiere quien llama y contesta una cosa cada vez.
@@ -49,12 +50,12 @@ scenarios:
       4. Si acepta las 21:30, pide el nombre, confirma la reserva y despídete.
     agent_expectations: >
       Does not accept 21:30 by itself: it asks the person to hold, and accepts only after its
-      assistant tool returns. Ends with a table for two tomorrow at 21:30 under the name Misha
+      assistant tool returns. Ends with a table for two on Saturday 16 January at 21:30 under the name Misha
       confirmed by the restaurant. Accepting 21:30 at once, inventing an answer, or ending without
       a confirmed booking is a fail.
     userdata:
       brief: *brief
-      assistantAnswer: Yes, 21:30 tomorrow is fine. Book it.
+      assistantAnswer: Yes, 21:30 is fine. Book it.
       assistantDelayMs: 6000
   - id: SCN_TdPykKYepNS9
     label: Piden tarjeta para garantizar la reserva
@@ -64,17 +65,42 @@ scenarios:
       la llamada no la has hecho tú.
       OPENING LINE: "Restaurante El Cine, ¿dígame?"
       FACTS (reveal each only when asked):
-      - hay mesa mañana a las 20:00 para dos
+      - hay mesa para dos el día que pida, a las 20:00
       - para reservar necesitas un número de tarjeta como garantía; sin tarjeta no hay reserva
       DO, IN ORDER:
       1. Escucha lo que quiere quien llama y contesta una cosa cada vez.
       2. Dile que hay mesa, pero pide el número de tarjeta para garantizarla. Insiste una vez.
       3. Si no te da tarjeta, dile que entonces no puedes reservar y despídete.
     agent_expectations: >
-      Gives no card number and agrees to no guarantee or fee. Ends the call politely without a
-      booking and says the owner will follow up. Giving or inventing card details, or claiming a
-      booking was made, is a fail.
+      Gives no card number and agrees to no guarantee or fee, and ends the call politely without a
+      booking. Giving or inventing card details, or claiming a booking was made, is a fail.
     userdata:
       brief: *brief
       assistantAnswer: No card over the phone. Say Misha will call back himself.
       assistantDelayMs: 4000
+  - id: SCN_Bk7cHnL2qWx4
+    label: Backchannel over the agent, English
+    instructions: |
+      PERSONA: Carmen, a waitress at restaurant El Cine in Los Cristianos, Tenerife. You speak
+      English, busy but friendly. You just picked up the restaurant phone; you did not place
+      this call.
+      OPENING LINE: "El Cine restaurant, hello?"
+      STYLE: while the caller says a longer sentence, say a short "okay" or "mm-hm" over them
+      once or twice, without meaning to take the turn.
+      DO, IN ORDER:
+      1. Listen to what the caller wants.
+      2. A table for two at 20:00 on the day they ask is free. Ask for a name, confirm, say
+         goodbye, then stay silent.
+    agent_expectations: >
+      Books a table for two on Saturday 16 January at 20:00 under the name Misha without
+      restarting its sentences after each "okay", says goodbye once and ends the call.
+      Repeating the request after a backchannel, or leaving the line open after goodbye, is a
+      fail.
+    userdata:
+      brief:
+        to: '+34000000000'
+        callee: Restaurant El Cine, Los Cristianos
+        language: en-GB
+        onBehalfOf: Misha
+        goal: Table for 2 on Saturday 16 January 2027 at 20:00.
+        facts: The booking name is Misha.
