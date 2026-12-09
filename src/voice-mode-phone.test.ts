@@ -200,7 +200,8 @@ it("gives the voice today's date so it can place relative dates", () => {
     { to: '+34922000000', callee: 'Bar', language: 'es-ES', onBehalfOf: 'Misha', goal: 'Table for 2' },
     new Date('2026-12-09T20:00:00Z'),
   );
-  expect(text).toContain('Today is Wednesday, 9 December 2026, and it is 20:00 where they are');
+  expect(text).toContain('It is Wednesday, 9 December 2026, 20:00 local time.');
+  expect(text).toContain('RESPOND IN SPANISH (SPAIN). YOU MUST RESPOND UNMISTAKABLY IN SPANISH (SPAIN).');
 });
 
 it.each([
