@@ -11,6 +11,13 @@ import { phoneInstructions, runPhoneCall, sipDial, venueTimeZone, type PhoneRepo
 const session = Object.assign(new EventEmitter(), { start: vi.fn(), generateReply: vi.fn() });
 const agentOptions: { tools: Array<{ name: string; execute: (args: object, run: never) => Promise<unknown> }> }[] = [];
 const modelOptions: { voice?: string; toolBehavior?: Behavior }[] = [];
+const sessionOptions: { llm: { session(): GeminiSession } }[] = [];
+type GeminiSession = {
+  pendingToolCallIds: Set<string>;
+  speechStarts: number;
+  startNewGeneration(): void;
+  handleInputSpeechStarted(): void;
+};
 vi.mock('@livekit/agents', async (importOriginal) => {
   const agents = await importOriginal<typeof import('@livekit/agents')>();
   return {
@@ -23,7 +30,8 @@ vi.mock('@livekit/agents', async (importOriginal) => {
         }
       },
       AgentSession: class {
-        constructor() {
+        constructor(options: (typeof sessionOptions)[number]) {
+          sessionOptions.push(options);
           return session;
         }
       },
@@ -35,6 +43,19 @@ vi.mock('@livekit/agents-plugin-google', () => ({
     RealtimeModel: class {
       constructor(options: (typeof modelOptions)[number]) {
         modelOptions.push(options);
+      }
+      // The plugin's RealtimeSession internals that keepOwnSpeechAcrossToolCalls patches.
+      session(): GeminiSession {
+        return {
+          pendingToolCallIds: new Set(),
+          speechStarts: 0,
+          startNewGeneration() {
+            this.handleInputSpeechStarted();
+          },
+          handleInputSpeechStarted() {
+            this.speechStarts++;
+          },
+        };
       }
     },
   },
@@ -68,6 +89,7 @@ afterEach(() => {
   session.generateReply.mockClear();
   agentOptions.length = 0;
   modelOptions.length = 0;
+  sessionOptions.length = 0;
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
@@ -250,6 +272,25 @@ it('hangs up on end_call only once the goodbye has played, with the recorded out
   await running;
   expect(deps.report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: 'answered', outcome }));
   expect(job.deleteRoom).toHaveBeenCalledOnce();
+});
+
+it('treats a generation Gemini opens while a tool call is pending as its own speech, not a barge-in', async () => {
+  const { ctx, deps } = setup();
+  const running = runPhoneCall(ctx, deps);
+  await vi.advanceTimersByTimeAsync(0);
+  const gemini = sessionOptions[0].llm.session();
+  gemini.startNewGeneration();
+  expect(gemini.speechStarts).toBe(1);
+  gemini.pendingToolCallIds.add('call-1');
+  gemini.startNewGeneration();
+  expect(gemini.speechStarts).toBe(1);
+  gemini.handleInputSpeechStarted();
+  expect(gemini.speechStarts).toBe(2);
+  gemini.pendingToolCallIds.clear();
+  gemini.startNewGeneration();
+  expect(gemini.speechStarts).toBe(3);
+  session.emit(voice.AgentSessionEventTypes.Close);
+  await running;
 });
 
 it.each([
