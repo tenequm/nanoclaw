@@ -28,6 +28,9 @@ permissions:
 
 jobs:
   verify:
+    # Needs upstream's release tags, ECR image and AWS role, none of which a
+    # fork has, so there the check reports skipped.
+    if: github.repository == 'nanocoai/nanoclaw'
     runs-on: ubuntu-26.04
     permissions:
       contents: read
