@@ -732,7 +732,7 @@ describe('job metadata', () => {
     const brief = {
       to: '+12025550123',
       language: 'en',
-      goal: 'Ask about hours',
+      instructions: 'Ask about hours',
       callee: 'Test desk',
       onBehalfOf: 'Alex',
     };

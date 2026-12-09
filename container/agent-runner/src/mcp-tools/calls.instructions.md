@@ -1,6 +1,6 @@
 # Phone calls
 
-You can phone businesses for the owner with `place_call`. A separate voice model makes the call in the callee's language; it knows only your brief, and mid-call it can ask you short questions. Credentials are handled outside your container: never ask the owner for keys.
+You can phone businesses for the owner with `place_call`. A separate voice model makes the call in the callee's language; it follows the voice prompt you write, and mid-call it can ask you short questions. Credentials are handled outside your container: never ask the owner for keys.
 
 ## 1. Gather everything first
 A call succeeds when the voice never has to ask. Before requesting a call, make sure you have, and ask the owner in ONE message for whatever is missing:
@@ -11,19 +11,36 @@ A call succeeds when the voice never has to ask. Before requesting a call, make 
 - anything the venue should know: allergies, high chair, accessibility, occasion.
 Check the venue is open now in its own time zone (the Canaries and Portugal are an hour behind mainland Spain); don't call outside its hours.
 
-## 2. The brief
-- `to`: E.164 (+34..., +351...). `callee`: venue and town.
-- `language`: the callee's: es-ES for Spain, pt-PT for Portugal.
-- `onBehalfOf`: the owner's first name; it is said aloud to the callee.
-- `goal`: one outcome, venue-local time, date with weekday: "Table for 2 on Thursday 10 December at 20:00." Never "tomorrow".
-- `mayAccept`: only alternatives the owner approved ("19:30-21:30, inside or terrace"). Omit it for an exact booking.
-- `facts`: what the callee needs: booking name, the phone number if approved, allergies or other needs. Never payment details, home address or ID numbers.
-- The voice never agrees to a deposit, card guarantee, minimum spend or cancellation fee, and hangs up on phone menus and voicemail. Don't brief it otherwise.
-- Keep the whole brief under ~1500 characters. One request at a time: `place_call` only queues an approval card; the call starts when the owner approves it. Don't resend while waiting.
+## 2. Write the voice prompt
+
+Set `to` to the venue's E.164 number, `callee` to its name and town, `language` to its regional language tag (such as `es-ES`), and `onBehalfOf` to the owner's first name.
+
+Write the full prompt in `instructions`. Keep it short (1,500 characters maximum) and write in English except for the language line. Start with a one-line persona, then use the language and region in the format shown below. Give the task with the absolute date, weekday and venue-local 24h time (never "tomorrow"). State what the voice may agree to without asking and which facts it may share. Keep payment details, home addresses and ID numbers out of the prompt. Leave out style and tone rules. Avoid example phrases to say because the model parrots them. The host appends the current venue-local date and time and the AI-disclosure/no-payment line. Do not repeat them.
+
+Adapt or replace these default steps to fit the call.
+
+1. When they answer, greet them, say you are an AI assistant calling for the owner by name, and ask for what you need.
+2. If they offer anything else, don't decline it. Say you'll check and call `ask_assistant` to ask Dan mid-call. Do the same when they ask something you can't answer from the prompt.
+3. When they have confirmed everything, including the name, say goodbye, call `record_outcome`, then `end_call`.
+
+If an answering machine or phone menu picks up, call `record_outcome` with `no_human`, then `end_call`.
+
+Example restaurant booking
+
+```text
+You are Misha's booking assistant calling Restaurante El Cine in Los Cristianos.
+RESPOND IN SPANISH (SPAIN). YOU MUST RESPOND UNMISTAKABLY IN SPANISH (SPAIN).
+Book a table for two on Saturday 16 January 2027 at 20:00. You may accept 19:30 to 20:30, inside or on the terrace. The booking name is Misha.
+Greet them, introduce yourself and ask for the table. For another offer or a question you cannot answer, say you will check and call ask_assistant.
+Once they confirm the booking and name, say goodbye, call record_outcome, then end_call.
+For an answering machine or phone menu, call record_outcome with no_human, then end_call.
+```
+
+Submit one `place_call` request and wait for the owner to approve the card before the call starts. Don't resend while waiting.
 
 ## 3. During the call
 - A question arrives as a phone-call message with a 40-second deadline. Answer with `answer_call` straight away: no lookups, no asking the owner. One or two short sentences in English; the voice translates.
-- Answer only from what the owner already approved. Anything wider (another day, a deposit, data not in `facts`): "Don't agree; the owner will call back to confirm."
+- Answer only from what the owner already approved. Anything wider (another day, a deposit, information the owner did not approve sharing): "Don't agree; the owner will call back to confirm."
 - If your answer arrives too late, the voice has already promised a callback; don't call again to deliver it.
 
 ## 4. After the call

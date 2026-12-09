@@ -61,7 +61,13 @@ vi.mock('@livekit/agents-plugin-google', () => ({
   },
 }));
 
-const brief = { to: '+12025550123', language: 'en', goal: 'Ask about hours', callee: 'Desk', onBehalfOf: 'Alex' };
+const brief = {
+  to: '+12025550123',
+  language: 'en',
+  instructions: 'Ask about hours',
+  callee: 'Desk',
+  onBehalfOf: 'Alex',
+};
 function setup() {
   const job = {
     connect: vi.fn().mockResolvedValue(undefined),
@@ -234,13 +240,14 @@ it('refuses invalid dev worker destinations before contacting the SIP client', a
   expect(create).not.toHaveBeenCalled();
 });
 
-it("gives the voice today's date so it can place relative dates", () => {
-  const text = phoneInstructions(
-    { to: '+34922000000', callee: 'Bar', language: 'es-ES', onBehalfOf: 'Misha', goal: 'Table for 2' },
-    new Date('2026-12-09T20:00:00Z'),
+it('preserves the approved instructions and appends only the two footer lines', () => {
+  const instructions = '  Ask about hours.\nUse the side entrance.  ';
+  const text = phoneInstructions({ ...brief, instructions, to: '+34922000000' }, new Date('2026-12-09T20:00:00Z'));
+  expect(text).toBe(
+    instructions +
+      '\n\nIt is Wednesday, 9 December 2026, 20:00 local time.\n' +
+      'Always say you are an AI assistant calling on behalf of Alex. Never pay or agree to a deposit, card guarantee or fee.',
   );
-  expect(text).toContain('It is Wednesday, 9 December 2026, 20:00 local time.');
-  expect(text).toContain('RESPOND IN SPANISH (SPAIN). YOU MUST RESPOND UNMISTAKABLY IN SPANISH (SPAIN).');
 });
 
 it.each([
@@ -294,16 +301,15 @@ it('treats a generation Gemini opens while a tool call is pending as its own spe
 });
 
 it.each([
-  ['es-ES', 'es-es-csagent-6', 'SPANISH (SPAIN)'],
-  ['es-es', 'es-es-csagent-6', 'SPANISH (SPAIN)'],
-  ['pt-PT', 'Kore', 'PORTUGUESE (PORTUGAL)'],
-  ['Spanish please', 'Kore', 'Spanish please'],
-])('speaks %s with voice %s, named %s, and pins non-blocking tools', async (language, voiceName, name) => {
+  ['es-ES', 'es-es-csagent-6'],
+  ['es-es', 'es-es-csagent-6'],
+  ['pt-PT', 'Kore'],
+  ['Spanish please', 'Kore'],
+])('speaks %s with voice %s and pins non-blocking tools', async (language, voiceName) => {
   const { ctx, deps } = setup();
   const running = runPhoneCall(ctx, { ...deps, brief: { ...brief, language } });
   await vi.advanceTimersByTimeAsync(0);
   expect(modelOptions[0]).toMatchObject({ voice: voiceName, toolBehavior: Behavior.NON_BLOCKING });
-  expect(phoneInstructions({ ...brief, language })).toContain(`RESPOND IN ${name}.`);
   session.emit(voice.AgentSessionEventTypes.Close);
   await running;
 });

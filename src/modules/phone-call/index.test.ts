@@ -30,7 +30,7 @@ const brief = {
   to: '+12025550123',
   callee: 'Test desk',
   onBehalfOf: 'Alex',
-  goal: 'Ask about hours',
+  instructions: 'Ask about hours',
   language: 'en-US',
 };
 const settings = {
@@ -158,14 +158,14 @@ afterEach(async () => {
 
 describe('outbound phone actions and worker routes', () => {
   it('holds a repeated request for one owner decision before dispatch', async () => {
-    const fields = { requestId: 'duplicate', callee: 'Test `desk`', goal: 'Ask\nabout hours' };
+    const fields = { requestId: 'duplicate', callee: 'Test `desk`', instructions: 'Ask\nabout hours' };
     await Promise.all([request(fields), request(fields)]);
     const held = await cards();
     expect(held).toHaveLength(1);
     const [card] = held;
     expect(card.approver_user_id).toBe('test:owner');
     for (const field of [fields.callee, brief.to]) expect(card.question).toContain(quoteForCard(field));
-    expect(card.question).toContain(fenceForCard(fields.goal));
+    expect(card.question).toContain(fenceForCard(fields.instructions));
     expect(await click(card.approval_id, 'approve', 'admin')).toBe('refused');
     expect(api.createDispatch).not.toHaveBeenCalled();
     expect(await click(card.approval_id)).toBe('accepted');
@@ -242,9 +242,9 @@ describe('outbound phone actions and worker routes', () => {
     { callee: ' ' },
     { onBehalfOf: false },
     { language: ['en'] },
-    { goal: '' },
-    { mayAccept: 'x'.repeat(4001) },
-    { facts: 4 },
+    { instructions: undefined },
+    { instructions: ' ' },
+    { instructions: 'x'.repeat(1501) },
   ])('rejects invalid %o at the host', async (fields) => {
     await request(fields);
     expect(await cards()).toHaveLength(0);
@@ -459,19 +459,48 @@ describe('outbound phone actions and worker routes', () => {
     const fields = {
       onBehalfOf: 'Alex `K`',
       language: 'es-ES',
-      goal: 'Book a table\nfor two',
-      mayAccept: 'Any time from 19:00 to 21:00',
-      facts: 'Name: Alex\nCallback: +34600000000',
+      instructions: '  Book a table for two.\nUse the name `Alex`.  ',
     };
     await request(fields);
     const [card] = await cards();
     const shown = { ...brief, ...fields };
     for (const key of ['to', 'callee', 'onBehalfOf', 'language'] as const)
       expect(card.question).toContain(quoteForCard(shown[key]));
-    for (const key of ['goal', 'mayAccept', 'facts'] as const)
-      expect(card.question).toContain(fenceForCard(shown[key]));
+    expect(card.question).toContain(fenceForCard(fields.instructions));
     expect(card.question).toContain(quoteForCard('Owner agent'));
     expect(Object.keys(JSON.parse(card.payload)).sort()).toEqual([...Object.keys(shown), 'requestId'].sort());
+    await click(card.approval_id);
+    expect((await post('brief', lastDispatch().id)).json()).toEqual(shown);
+  });
+
+  it('refuses a prompt whose fenced text would overflow the card', async () => {
+    await request({ instructions: '`'.repeat(400) });
+    expect(await cards()).toHaveLength(0);
+    expect(mailbox.writeSessionMessage).toHaveBeenCalledWith(
+      'g1',
+      's1',
+      expect.objectContaining({ content: expect.stringContaining('too long to show in full') }),
+    );
+    expect(api.createDispatch).not.toHaveBeenCalled();
+  });
+
+  it('refuses a pending card from before instructions were required', async () => {
+    const { instructions, ...metadata } = brief;
+    await approvals.requestApproval({
+      session,
+      agentName: 'Owner agent',
+      action: 'place_call',
+      payload: { ...metadata, requestId: randomUUID(), goal: instructions },
+      ownerOnly: true,
+      title: 'Approve outbound phone call',
+      question: instructions,
+    });
+    await click((await cards())[0].approval_id);
+    expect(approvals.notifyAgent).toHaveBeenCalledWith(
+      expect.objectContaining(session),
+      expect.stringContaining('invalid instructions'),
+    );
+    expect(api.createDispatch).not.toHaveBeenCalled();
   });
 
   it('refuses an approval given more than 30 minutes after the request', async () => {
