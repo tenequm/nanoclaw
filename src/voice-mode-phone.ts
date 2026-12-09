@@ -12,8 +12,9 @@
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { type JobContext, ServerOptions, beta, cli, defineAgent, llm, voice } from '@livekit/agents';
+import { type JobContext, ServerOptions, cli, defineAgent, llm, voice } from '@livekit/agents';
 import * as google from '@livekit/agents-plugin-google';
+import { Behavior, FunctionResponseScheduling, StartSensitivity } from '@google/genai';
 import { RoomEvent } from '@livekit/rtc-node';
 import { SipCallError, SipClient } from 'livekit-server-sdk';
 import { z } from 'zod';
@@ -30,6 +31,9 @@ import {
 const PHONE_DEV_AGENT_NAME = 'nanoclaw-phone-dev';
 const DEFAULT_PHONE_MODEL = 'gemini-4-live';
 const DEFAULT_PHONE_VOICE = 'Kore';
+// Native preset voices per call language; the rest use the default voice.
+const PHONE_VOICES: Record<string, string> = { 'es-ES': 'es-es-csagent-6' };
+const LANGUAGE_NAMES = new Intl.DisplayNames(['en'], { type: 'language', languageDisplay: 'standard' });
 const PHONE_RINGING_TIMEOUT_S = 40;
 const PHONE_SILENT_PICKUP_MS = 4000;
 // The trunk refused the number or our credentials: a retry cannot help, so these are failures, not "no answer".
@@ -88,39 +92,49 @@ interface PhoneDeps {
   log: Pick<Console, 'info' | 'warn'>;
 }
 
-function phoneInstructions(brief: PhoneBrief): string {
+/** The callee's time zone from its number, for greetings and relative dates; mainland Spain otherwise. */
+export function venueTimeZone(to: string): string {
+  if (/^\+34[89]2[28]/.test(to)) return 'Atlantic/Canary';
+  if (/^\+3512(92|95|96)/.test(to)) return 'Atlantic/Azores';
+  if (to.startsWith('+351')) return 'Europe/Lisbon';
+  return 'Europe/Madrid';
+}
+
+/** The brief's language as a canonical BCP-47 tag (`es-es` becomes `es-ES`); undefined when it is not one. */
+function canonicalLanguage(language: string): string | undefined {
+  try {
+    return Intl.getCanonicalLocales(language)[0];
+  } catch {
+    return undefined;
+  }
+}
+
+export function phoneInstructions(brief: PhoneBrief, now = new Date()): string {
+  const timeZone = venueTimeZone(brief.to);
+  const today = now.toLocaleDateString('en-GB', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone,
+  });
+  const time = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone });
+  const tag = canonicalLanguage(brief.language);
+  const language = (tag && LANGUAGE_NAMES.of(tag)?.toUpperCase()) ?? brief.language;
   return [
-    `You are placing a phone call to ${brief.callee} on behalf of ${brief.onBehalfOf}. You are an AI voice assistant, and the person who answers is busy staff, not a customer of yours.`,
+    `You are an AI assistant phoning ${brief.callee} on behalf of ${brief.onBehalfOf}.`,
+    `It is ${today}, ${time} local time.`,
+    `RESPOND IN ${language}. YOU MUST RESPOND UNMISTAKABLY IN ${language}.`,
     '',
-    '# How you speak',
-    `- Speak only ${brief.language}, as a native speaker of that country would on the phone: short, polite, natural sentences. Never switch language unless the person does.`,
-    '- The person who answers speaks first. In your first sentence say, in these words, that you are an artificial intelligence assistant calling on behalf of ' +
-      `${brief.onBehalfOf}, then say what you want in one sentence. Say it once.`,
-    '- One thing at a time. Answer what was asked. Do not read lists.',
-    '- If asked to wait, wait silently. If you did not understand, ask once to repeat.',
+    `Task: ${brief.goal}`,
+    `You may agree without asking: ${brief.mayAccept ?? 'only exactly the task'}`,
+    `Facts you may give when asked: ${brief.facts ?? 'none'}`,
     '',
-    '# Goal',
-    brief.goal,
+    `1. When they answer, greet them, say you are an AI assistant calling for ${brief.onBehalfOf}, and ask for what you need.`,
+    "2. If they ask something you can't answer from the above, say you'll check and call ask_assistant.",
+    "3. When it's settled, say goodbye, call record_outcome, then end_call.",
     '',
-    '# You may agree to this without asking',
-    brief.mayAccept ?? 'Only exactly what the goal says.',
-    '',
-    '# Facts you may give',
-    brief.facts ?? 'None beyond the goal.',
-    'Give a fact only when it is asked for or needed. Never ask the person to confirm one of your own facts.',
-    '',
-    '# Rules',
-    '- Never pay, give card details, or agree to a deposit, a guarantee, a minimum spend or a cancellation fee.',
-    '- Never invent a fact, and never agree to anything outside what you may agree to.',
-    '- When the person asks something the brief does not answer, or offers something outside what you may agree to: tell them you will check, call `ask_assistant` with the question, and keep the line. Do not guess the answer while you wait.',
-    '- If the answer does not come, do not commit: say the owner will confirm by phone, and record a callback.',
-    `- Whenever the call ends without the goal, say that ${brief.onBehalfOf} will follow up personally before you end it.`,
-    '- If they ask for a human, offer the booking name and the callback number if you have one.',
-    '- Before you record success, say the date, time, party size and name together in one sentence and hear the person confirm them.',
-    '- An answering machine, a phone menu or a voicemail: leave no message, record `no_human`, end the call.',
-    '',
-    '# Ending',
-    'Call `record_outcome` exactly once, as soon as the result is clear, then call `end_call` at once. Say goodbye only once, when `end_call` tells you to.',
+    'Never pay or agree to a deposit, card guarantee or fee. If an answering machine or phone menu picks up, call record_outcome with no_human, then end_call.',
   ].join('\n');
 }
 
@@ -196,8 +210,7 @@ export async function runPhoneCall(
     });
     const askAssistant = llm.tool({
       name: 'ask_assistant',
-      description:
-        "Ask the owner's assistant a question you cannot answer from the brief, or whether an offer outside the brief is acceptable. The answer arrives a little later; keep the line meanwhile.",
+      description: `Ask ${brief.onBehalfOf}'s assistant something the task doesn't cover. The answer comes back to you; tell the person.`,
       parameters: z.object({
         question: z.string().describe('The question in English, with the options the person offered.'),
       }),
@@ -214,12 +227,13 @@ export async function runPhoneCall(
           });
         return answer
           ? `The owner's assistant answers: ${answer}`
-          : 'No answer came. Do not commit to anything outside the brief: say the owner will confirm by phone, and record a callback.';
+          : 'No answer came. Do not commit to anything outside the task: say the owner will confirm by phone, and record a callback.';
       },
     });
     const recordOutcome = llm.tool({
       name: 'record_outcome',
-      description: 'Record the result of the call, once, before saying goodbye.',
+      description:
+        'Record the result once, before end_call. achieved only after they confirmed the time, party size and name; declined; callback (the owner must follow up); no_human; other.',
       parameters: z.object({
         status: z
           .enum(PHONE_OUTCOMES)
@@ -231,7 +245,18 @@ export async function runPhoneCall(
       }),
       execute: async (result) => {
         outcome = result;
-        return 'Recorded. Call end_call now.';
+        // SILENT: Gemini takes the result without speaking again.
+        return new llm.ToolResult(undefined, { replyRequired: false });
+      },
+    });
+
+    const endCall = llm.tool({
+      name: 'end_call',
+      description: 'Hang up after you said goodbye.',
+      parameters: z.object({}),
+      execute: async (_args, { ctx: run }) => {
+        run.speechHandle.addDoneCallback(() => void finish());
+        return new llm.ToolResult(undefined, { replyRequired: false });
       },
     });
 
@@ -239,8 +264,20 @@ export async function runPhoneCall(
       llm: new google.realtime.RealtimeModel({
         model: deps.model ?? DEFAULT_PHONE_MODEL,
         apiKey: deps.geminiKey,
-        voice: deps.voice ?? DEFAULT_PHONE_VOICE,
+        voice: deps.voice ?? PHONE_VOICES[canonicalLanguage(brief.language) ?? ''] ?? DEFAULT_PHONE_VOICE,
         language: brief.language,
+        // A short "okay" from the callee should not cut the voice off mid-sentence.
+        realtimeInputConfig: {
+          automaticActivityDetection: {
+            startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_LOW,
+            prefixPaddingMs: 300,
+          },
+        },
+        // The plugin defaults to NON_BLOCKING only for some models, and Gemini ignores response scheduling
+        // (SILENT for record_outcome and end_call) on BLOCKING tools; pin it for VOICE_MODE_PHONE_MODEL overrides.
+        toolBehavior: Behavior.NON_BLOCKING,
+        // The assistant's answer is spoken once the voice has finished its current sentence.
+        toolResponseScheduling: FunctionResponseScheduling.WHEN_IDLE,
       }),
     });
     session.on(voice.AgentSessionEventTypes.ConversationItemAdded, ({ item }) => {
@@ -260,14 +297,7 @@ export async function runPhoneCall(
     await session.start({
       agent: new voice.Agent({
         instructions: phoneInstructions(brief),
-        tools: [
-          askAssistant,
-          recordOutcome,
-          beta.createEndCallTool({
-            deleteRoom: false,
-            endInstructions: 'Thank the person and say goodbye in one short sentence.',
-          }),
-        ],
+        tools: [askAssistant, recordOutcome, endCall],
       }),
       room: ctx.room,
       inputOptions: { participantIdentity: callee.identity },

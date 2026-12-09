@@ -100,11 +100,12 @@ async function main(): Promise<void> {
   const mcpServerPath = path.join(__dirname, 'mcp-tools', 'index.ts');
 
   // Build MCP servers config: nanoclaw built-in + any from container.json
+  const { PHONE_TWILIO_ACCOUNT_SID } = process.env;
   const mcpServers: Record<string, McpServerConfig> = {
     nanoclaw: {
       command: 'bun',
       args: ['run', mcpServerPath],
-      env: {},
+      env: PHONE_TWILIO_ACCOUNT_SID ? { PHONE_TWILIO_ACCOUNT_SID } : {},
     },
   };
 

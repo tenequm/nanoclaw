@@ -52,6 +52,26 @@ describe('Codex config TOML', () => {
     expect(renderCodexConfigToml(plan)).toContain('[mcp_servers.nanoclaw]');
   });
 
+  it('inherits gateway settings by name for the built-in phone status tool', () => {
+    const plan = buildCodexConfigPlan(
+      {
+        nanoclaw: { command: 'bun', env: { PHONE_TWILIO_ACCOUNT_SID: 'AC' + '1'.repeat(32) } },
+        other: { command: 'bun' },
+      },
+      {},
+    );
+    const servers = Bun.TOML.parse(renderCodexConfigToml(plan)).mcp_servers as Record<string, { env_vars?: string[] }>;
+    expect(servers.nanoclaw.env_vars).toEqual([
+      'HTTPS_PROXY',
+      'https_proxy',
+      'NO_PROXY',
+      'no_proxy',
+      'NODE_EXTRA_CA_CERTS',
+      'SSL_CERT_FILE',
+    ]);
+    expect(servers.other.env_vars).toBeUndefined();
+  });
+
   it('renders the exact bytes, pinning line order and the trailing newline', () => {
     const content = renderCodexConfigToml(
       buildCodexConfigPlan(

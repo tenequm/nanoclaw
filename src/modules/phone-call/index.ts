@@ -28,9 +28,11 @@ import {
 } from '../../channels/voice-mode-protocol.js';
 import { getAgentGroup } from '../../db/agent-groups.js';
 import { reenterGuardedDeliveryAction, registerDeliveryAction } from '../../delivery.js';
-import { envValue } from '../../env.js';
+import { mayPlaceCalls } from '../../config.js';
+import { envList } from '../../env.js';
 import { HOLD, DENY, defineGuardedAction, unguarded } from '../../guard/index.js';
 import { log } from '../../log.js';
+import { registerModuleSectionGate } from '../../project-doc-compose.js';
 import type { Session } from '../../types.js';
 import type { PhoneBrief, PhoneReport } from '../../voice-mode-phone.js';
 import {
@@ -92,6 +94,7 @@ function reportText(call: LiveCall, report: PhoneReport): string {
   return [
     `Call ${call.callId} to ${call.brief.callee}: ${status} (${durationMs / 1000}s).`,
     "The outcome is the voice model's own claim. Check it against the transcript before telling the owner.",
+    'The call cost appears in phone_status about a minute after the call.',
     speechBlock(
       [
         outcome ? `Outcome: ${outcome.status}. ${outcome.summary}` : 'No outcome recorded.',
@@ -280,13 +283,6 @@ function invalid(session: Session, action: string, error: z.ZodError): Promise<v
   return notifyAgent(session, `${action} refused: invalid ${issue.path.join('.')} (${issue.message}).`);
 }
 
-function envList(key: string): string[] {
-  return (process.env[key] ?? envValue(key) ?? '')
-    .split(',')
-    .map((entry) => entry.trim())
-    .filter(Boolean);
-}
-
 // A redelivery after a host restart needs another owner card before it can dial.
 const handledRequests = new Set<string>();
 
@@ -298,7 +294,7 @@ const placeGuard = defineGuardedAction({
     grant.session_id === input.actor.sessionId &&
     isDeepStrictEqual(JSON.parse(grant.payload), input.payload),
   decide: async ({ actor, grant }) => {
-    if (actor.kind !== 'agent' || !envList('PHONE_CALL_AGENT_GROUPS').includes(actor.agentGroupId))
+    if (actor.kind !== 'agent' || !mayPlaceCalls(actor.agentGroupId))
       return DENY('your agent group is not in PHONE_CALL_AGENT_GROUPS');
     if (grant && (!grant.approver_user_id || !(await isOwner(grant.approver_user_id))))
       return DENY('the approver is no longer an owner');
@@ -396,3 +392,5 @@ registerDeliveryAction(
   },
   unguarded('only the requesting session can resolve its pending phone question'),
 );
+
+registerModuleSectionGate('calls', (group) => mayPlaceCalls(group.id));

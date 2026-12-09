@@ -12,6 +12,7 @@ import os from 'os';
 import path from 'path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import * as hostConfig from './config.js';
 import type { ContainerConfig } from './container-config.js';
 import {
   armSessionLifecycle,
@@ -157,6 +158,24 @@ function composeWithFolder(folder: string) {
 }
 
 describe('composeSessionSpec', () => {
+  it('passes the configured Twilio account SID only to agent groups allowed to call', () => {
+    const sid = 'AC' + '1'.repeat(32);
+    const setting = vi.spyOn(hostConfig, 'PHONE_TWILIO_ACCOUNT_SID', 'get');
+    try {
+      setting.mockReturnValue(sid);
+      vi.stubEnv('PHONE_CALL_AGENT_GROUPS', `other,${agentGroup.id}`);
+      expect(compose().containers[0].env.PHONE_TWILIO_ACCOUNT_SID).toBe(sid);
+      vi.stubEnv('PHONE_CALL_AGENT_GROUPS', 'other');
+      expect(compose().containers[0].env).not.toHaveProperty('PHONE_TWILIO_ACCOUNT_SID');
+      vi.stubEnv('PHONE_CALL_AGENT_GROUPS', agentGroup.id);
+      setting.mockReturnValue('');
+      expect(compose().containers[0].env).not.toHaveProperty('PHONE_TWILIO_ACCOUNT_SID');
+    } finally {
+      setting.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it.each(['HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy'])(
     'merges and deduplicates bypass lists with %s from each env source',
     (key) => {

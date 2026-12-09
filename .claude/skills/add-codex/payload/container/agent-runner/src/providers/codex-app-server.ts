@@ -536,6 +536,12 @@ export function renderCodexConfigToml(plan: CodexConfigPlan): string {
       continue;
     }
 
+    if (name === NANOCLAW_MCP_SERVER && config.env?.PHONE_TWILIO_ACCOUNT_SID) {
+      // The gateway proxy URL can contain a token. Inherit it without writing its value to config.toml.
+      lines.push(
+        'env_vars = ["HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"]',
+      );
+    }
     lines.push(`command = ${tomlBasicString(config.command)}`);
     // Codex launches the stdio server in this directory natively (Stdio
     // transport `cwd`, present since before the pinned 0.138.0). Arrives
