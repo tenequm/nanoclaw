@@ -85,10 +85,16 @@ export function baseLanguage(code: string): string {
   return code.split('-')[0].toLowerCase();
 }
 
+export const PHONE_CALLEE_IDENTITY = 'callee';
+export const PHONE_NUMBER_PATTERN = /^\+[1-9]\d{7,14}$/;
+export const PHONE_ASK_REPLY_MS = 40_000;
+export const PHONE_ASK_HOLD_MS = 50_000;
+export const PHONE_ASK_TIMEOUT_MS = 60_000;
+
 export interface PhoneJobMetadata {
   v: number;
   callId: string;
-  callerIdentity: 'callee';
+  callerIdentity: typeof PHONE_CALLEE_IDENTITY;
   agentName: string;
   phone: true;
 }

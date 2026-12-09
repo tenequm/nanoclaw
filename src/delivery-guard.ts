@@ -20,7 +20,11 @@ export interface DeliveryGuardSpec {
    * Domain validation that runs before the guard — malformed requests are
    * answered (notify) without ever creating a hold. Return false to stop.
    */
-  precheck?: (content: Record<string, unknown>, session: Session) => boolean | Promise<boolean>;
+  precheck?: (
+    content: Record<string, unknown>,
+    session: Session,
+    grant: PendingApproval | null,
+  ) => boolean | Promise<boolean>;
   /** Create the hold (the domain's requestApproval call — card text lives with the domain). */
   requestHold: (content: Record<string, unknown>, session: Session) => Promise<void>;
   /** Tell the requester about a deny. */
@@ -42,7 +46,7 @@ export async function runGuarded(
   session: Session,
   grant: PendingApproval | null,
 ): Promise<void> {
-  if (spec.precheck && !(await spec.precheck(content, session))) return;
+  if (spec.precheck && !(await spec.precheck(content, session, grant))) return;
 
   const decision = await guard(spec.guardAction, {
     actor: { kind: 'agent', agentGroupId: session.agent_group_id, sessionId: session.id },

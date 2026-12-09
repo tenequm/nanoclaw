@@ -6,7 +6,7 @@ import { registerTools } from './server.js';
 import type { McpToolDefinition } from './types.js';
 
 const brief = z.object({
-  to: z.string().regex(/^\+[1-9]\d{1,14}$/, 'Use an E.164 number with its country code'),
+  to: z.string().regex(/^\+[1-9]\d{7,14}$/, 'Use an E.164 number with its country code'),
   callee: z.string().trim().min(1).max(256),
   language: z.string().trim().min(1).max(64).describe('BCP-47 language of the call'),
   onBehalfOf: z.string().trim().min(1).max(256).describe('Name used in the AI disclosure'),
@@ -16,6 +16,7 @@ const brief = z.object({
 });
 const reply = z.object({
   callId: z.string().trim().min(1).max(128),
+  questionId: z.string().trim().min(1).max(128),
   answer: z.string().trim().min(1).max(2000),
 });
 
@@ -36,7 +37,7 @@ export const placeCall: McpToolDefinition = {
   tool: {
     name: 'place_call',
     description:
-      "Get the owner's go-ahead in chat before calling. A separate voice model knows only this brief. Write goal, mayAccept and facts in English. Never include payment details. The result and transcript arrive later as a system message. Mid-call you may receive a question: use answer_call within about 40 seconds.",
+      'Tell the owner what you are about to do and call this tool. The owner approves each call on a card. A separate voice model knows only this brief. Write goal, mayAccept and facts in English. Never include payment details. The result and transcript arrive later as a phone-call message. Mid-call you may receive a question: use answer_call within the deadline in the question.',
     inputSchema: z.toJSONSchema(brief) as McpToolDefinition['tool']['inputSchema'],
   },
   async handler(args) {
@@ -50,7 +51,8 @@ export const placeCall: McpToolDefinition = {
 export const answerCall: McpToolDefinition = {
   tool: {
     name: 'answer_call',
-    description: 'Answer a pending phone call question briefly, in English. Use the callId from the question.',
+    description:
+      'Answer a pending phone call question briefly, in English. Use the callId and questionId from the question.',
     inputSchema: z.toJSONSchema(reply) as McpToolDefinition['tool']['inputSchema'],
   },
   async handler(args) {

@@ -17,7 +17,7 @@ afterEach(() => closeSessionDb());
 
 describe('phone tools', () => {
   it('rejects invalid numbers before enqueuing a call', async () => {
-    for (const to of ['2025550123', '+02025550123', '+1 202 555 0123', '+1234567890123456', 12345]) {
+    for (const to of ['+1202555', '2025550123', '+02025550123', '+1 202 555 0123', '+1234567890123456', 12345]) {
       expect((await placeCall.handler({ ...brief, to })).isError).toBe(true);
     }
     expect(getUndeliveredMessages()).toHaveLength(0);
@@ -34,10 +34,16 @@ describe('phone tools', () => {
   });
 
   it('enqueues a nonempty answer for the named call', async () => {
-    expect((await answerCall.handler({ callId: 'id', answer: ' ' })).isError).toBe(true);
-    expect((await answerCall.handler({ callId: 'id', answer: 'Yes' })).isError).not.toBe(true);
+    expect((await answerCall.handler({ callId: 'id', answer: 'Yes' })).isError).toBe(true);
+    expect((await answerCall.handler({ callId: 'id', questionId: 'q1', answer: ' ' })).isError).toBe(true);
+    expect((await answerCall.handler({ callId: 'id', questionId: 'q1', answer: 'Yes' })).isError).not.toBe(true);
     const rows = getUndeliveredMessages();
     expect(rows).toHaveLength(1);
-    expect(JSON.parse(rows[0].content)).toMatchObject({ action: 'answer_call', callId: 'id', answer: 'Yes' });
+    expect(JSON.parse(rows[0].content)).toMatchObject({
+      action: 'answer_call',
+      callId: 'id',
+      questionId: 'q1',
+      answer: 'Yes',
+    });
   });
 });

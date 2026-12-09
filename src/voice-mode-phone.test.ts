@@ -1,0 +1,142 @@
+import { EventEmitter } from 'node:events';
+
+import { voice } from '@livekit/agents';
+import { SipCallError, SipClient } from 'livekit-server-sdk';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+import { runPhoneCall, sipDial, type PhoneReport } from './voice-mode-phone.js';
+
+const session = Object.assign(new EventEmitter(), { start: vi.fn(), generateReply: vi.fn() });
+vi.mock('@livekit/agents', async (importOriginal) => {
+  const agents = await importOriginal<typeof import('@livekit/agents')>();
+  return {
+    ...agents,
+    voice: {
+      ...agents.voice,
+      Agent: class {},
+      AgentSession: class {
+        constructor() {
+          return session;
+        }
+      },
+    },
+  };
+});
+vi.mock('@livekit/agents-plugin-google', () => ({ realtime: { RealtimeModel: class {} } }));
+
+const brief = { to: '+12025550123', language: 'en', goal: 'Ask about hours', callee: 'Desk', onBehalfOf: 'Alex' };
+function setup() {
+  const job = {
+    connect: vi.fn().mockResolvedValue(undefined),
+    room: { name: 'test-room' },
+    waitForParticipant: vi.fn().mockResolvedValue({ identity: 'callee' }),
+    deleteRoom: vi.fn().mockResolvedValue(undefined),
+    shutdown: vi.fn(),
+    addShutdownCallback: vi.fn<(cb: () => Promise<void>) => void>(),
+  };
+  const ctx = job as unknown as Parameters<typeof runPhoneCall>[0];
+  const deps = {
+    brief,
+    geminiKey: 'test',
+    ask: vi.fn(),
+    report: vi.fn<(result: PhoneReport) => Promise<void>>().mockResolvedValue(undefined),
+    log: { info: vi.fn(), warn: vi.fn() },
+  };
+  return { job, ctx, deps };
+}
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => {
+  session.removeAllListeners();
+  session.start.mockReset();
+  session.generateReply.mockClear();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+it.each([
+  [486, 'not_answered'],
+  [503, 'failed'],
+  [600, 'not_answered'],
+  [603, 'not_answered'],
+  [604, 'not_answered'],
+] as const)('reports SIP %i as %s and cleans up after reporting', async (code, status) => {
+  const { ctx, job, deps } = setup();
+  const error = new SipCallError('dial', 'test failure', 400, 'failed', { sip_status_code: String(code) });
+  await runPhoneCall(ctx, { ...deps, dial: vi.fn().mockRejectedValue(error) });
+  expect(deps.report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status, detail: String(code) }));
+  expect(job.waitForParticipant).not.toHaveBeenCalled();
+  expect(deps.report).toHaveBeenCalledBefore(job.deleteRoom);
+  expect(job.deleteRoom).toHaveBeenCalledBefore(job.shutdown);
+});
+
+it.each([voice.AgentSessionEventTypes.UserStateChanged, voice.AgentSessionEventTypes.AgentStateChanged, null])(
+  'greets a silent pickup only when neither party spoke during startup (%s)',
+  async (event) => {
+    const { ctx, deps, job } = setup();
+    session.start.mockImplementationOnce(async () => {
+      if (event) session.emit(event, { newState: 'speaking' });
+    });
+    const running = runPhoneCall(ctx, deps);
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(session.generateReply).toHaveBeenCalledTimes(event ? 0 : 1);
+    session.emit(voice.AgentSessionEventTypes.Close);
+    await running;
+    expect(deps.report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: 'answered' }));
+    expect(job.deleteRoom).toHaveBeenCalledOnce();
+    expect(job.shutdown).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  },
+);
+
+it.each([true, false])(
+  'shares the final report with shutdown and retries only once (retry succeeds: %s)',
+  async (succeeds) => {
+    const { ctx, deps, job } = setup();
+    let reject!: (err: Error) => void;
+    deps.report.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, fail) => {
+          reject = fail;
+        }),
+    );
+    if (!succeeds) deps.report.mockRejectedValueOnce(new Error('retry failed'));
+    const running = runPhoneCall(ctx, deps);
+    await vi.advanceTimersByTimeAsync(0);
+    session.emit(voice.AgentSessionEventTypes.Close);
+    await vi.advanceTimersByTimeAsync(0);
+    const shutdown = job.addShutdownCallback.mock.calls[0][0]();
+    expect(deps.report).toHaveBeenCalledTimes(1);
+    expect(job.deleteRoom).not.toHaveBeenCalled();
+    reject(new Error('first post failed'));
+    await Promise.all([shutdown, running]);
+    expect(deps.report).toHaveBeenCalledTimes(2);
+    expect(deps.report.mock.calls[0][0]).toBe(deps.report.mock.calls[1][0]);
+    expect(job.deleteRoom).toHaveBeenCalledOnce();
+    expect(job.shutdown).toHaveBeenCalledOnce();
+    expect(deps.log.warn).toHaveBeenCalledTimes(succeeds ? 0 : 1);
+  },
+);
+
+it.each(['connect', 'waitForParticipant', 'start'] as const)(
+  'reports and cleans up after a %s failure',
+  async (step) => {
+    const { ctx, deps, job } = setup();
+    (step === 'start' ? session.start : job[step]).mockRejectedValueOnce(new Error('setup failed'));
+    await runPhoneCall(ctx, deps);
+    expect(deps.report).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ status: 'failed', detail: 'setup failed' }),
+    );
+    expect(job.deleteRoom).toHaveBeenCalledOnce();
+    expect(job.shutdown).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  },
+);
+
+it('refuses invalid dev worker destinations before contacting the SIP client', async () => {
+  const create = vi.spyOn(SipClient.prototype, 'createSipParticipant').mockRejectedValue(new Error('unexpected dial'));
+  for (const to of ['sip:user@example.invalid', '+1234567', '+012345678', '+1234567890123456']) {
+    await expect(sipDial({}, { ...brief, to })('test-room')).rejects.toThrow('E.164');
+  }
+  expect(create).not.toHaveBeenCalled();
+});

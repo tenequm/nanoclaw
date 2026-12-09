@@ -702,7 +702,9 @@ export function createVoiceModeAdapter(config: VoiceModeConfig): VoiceModeChanne
       const server = pageServer;
       pageServer = undefined;
       try {
-        await Promise.all([livekit.teardown(), phoneCalls.close()]);
+        const [voice, phone] = await Promise.allSettled([livekit.teardown(), phoneCalls.close()]);
+        if (phone.status === 'rejected') log.warn('voice-mode: phone call teardown failed', { err: phone.reason });
+        if (voice.status === 'rejected') throw voice.reason;
       } finally {
         transcripts?.close();
         if (server) {

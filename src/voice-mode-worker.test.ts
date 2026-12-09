@@ -722,7 +722,7 @@ describe('job metadata', () => {
       phone: true,
     };
     expect(readJobHeader(JSON.stringify(phone))).toEqual(phone);
-    expect(readJobHeader(JSON.stringify({ ...phone, v: 2 })).phone).toBeUndefined();
+    expect(readJobHeader(JSON.stringify({ ...phone, v: 2 })).phone).toBe(true);
     expect(readJobHeader(JSON.stringify({ ...phone, phone: 'true' })).call).toBeUndefined();
   });
 
@@ -780,6 +780,27 @@ describe('job metadata', () => {
       dial.mockRestore();
     }
   });
+
+  it.each(['version', 'VOICE_MODE_GEMINI_API_KEY', 'LIVEKIT_API_SECRET'])(
+    'abandons a phone job immediately on %s failure',
+    async (failure) => {
+      const { ctx, job } = fakeJob({
+        v: failure === 'version' ? 2 : LIVEKIT_PROTOCOL_VERSION,
+        phone: true,
+        callerIdentity: 'callee',
+        callId: 'phone-id',
+        agentName: 'Agent',
+      });
+      const fetchImpl = vi.fn();
+      const worker = callDeps(fetchImpl, fakeVoice(), { env: { ...ENV, [failure]: '' } });
+      await runCall(ctx, worker);
+      expect(job.waitForParticipant).not.toHaveBeenCalled();
+      expect(job.connect).not.toHaveBeenCalled();
+      expect(fetchImpl).not.toHaveBeenCalled();
+      expect(job.deleteRoom).toHaveBeenCalledOnce();
+      expect(job.shutdown).toHaveBeenCalledOnce();
+    },
+  );
 
   it('abandons a refused phone brief without joining the room or publishing tracks', async () => {
     const { ctx, job } = fakeJob({

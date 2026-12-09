@@ -96,6 +96,8 @@ import {
   MAX_TURN_TEXT_BYTES,
   REVIEW_RPC,
   WORKER_REQUEST_TIMEOUT_MS,
+  PHONE_ASK_TIMEOUT_MS,
+  PHONE_CALLEE_IDENTITY,
   type CallCommand,
   type CallDraft,
   type CallDroppedSpeech,
@@ -248,7 +250,7 @@ export class HostLink {
     body: Record<string, unknown> = {},
     signal?: AbortSignal,
   ): Promise<Response> {
-    const timeout = AbortSignal.timeout(path === 'phone/ask' ? 60_000 : WORKER_REQUEST_TIMEOUT_MS);
+    const timeout = AbortSignal.timeout(path === 'phone/ask' ? PHONE_ASK_TIMEOUT_MS : WORKER_REQUEST_TIMEOUT_MS);
     return this.fetchImpl(this.url(path), {
       method: 'POST',
       headers: { Authorization: `Bearer ${this.link.secret}`, 'Content-Type': 'application/json' },
@@ -3801,7 +3803,7 @@ export function readJobHeader(raw: string): {
     callId: meta.callId,
     callerIdentity: meta.callerIdentity,
     agentName: typeof meta.agentName === 'string' && meta.agentName ? meta.agentName : undefined,
-    ...(current && meta.phone === true && meta.callerIdentity === 'callee' ? { phone: true as const } : {}),
+    ...(meta.phone === true && meta.callerIdentity === PHONE_CALLEE_IDENTITY ? { phone: true as const } : {}),
     ...(current && (meta.phone === undefined || meta.phone === false)
       ? { call: meta as unknown as LiveKitJobMetadata }
       : {}),
@@ -6605,9 +6607,7 @@ async function runPhoneJob(
   } catch {
     return abandon('could not fetch the phone brief');
   }
-  let lastReport: PhoneReport | undefined;
   const report = async (result: PhoneReport) => {
-    lastReport = result;
     const res = await host.post('phone/report', { ...result });
     if (!res.ok) throw new Error(`host refused the phone report (${res.status})`);
   };
@@ -6630,14 +6630,12 @@ async function runPhoneJob(
       log,
     });
   } catch {
-    await report(
-      lastReport ?? {
-        status: 'failed',
-        detail: 'Phone worker failed',
-        durationMs: Date.now() - started,
-        transcript: [],
-      },
-    ).catch(() => undefined);
+    await report({
+      status: 'failed',
+      detail: 'Phone worker failed',
+      durationMs: Date.now() - started,
+      transcript: [],
+    }).catch(() => undefined);
     await abandon('phone worker failed');
   }
 }
@@ -6654,7 +6652,7 @@ export async function runCall(ctx: CallJob, deps: RunCallDeps = defaultDeps()): 
   const abandon = async (reason: string, fields: Record<string, unknown> = {}): Promise<void> => {
     log.warn('voice-mode worker: ending the call', { ...callFields, ...fields, reason });
     telemetry.ended(reason);
-    await Promise.all([link?.tell('ended', { reason }), tracks?.close()]);
+    await Promise.all([header.phone ? undefined : link?.tell('ended', { reason }), tracks?.close()]);
     await ctx.deleteRoom().catch(() => undefined);
     ctx.shutdown(reason);
   };
@@ -6677,6 +6675,8 @@ export async function runCall(ctx: CallJob, deps: RunCallDeps = defaultDeps()): 
   if (!deps.env.LIVEKIT_API_SECRET) return abandon('LIVEKIT_API_SECRET is not set for the worker');
 
   if (header.v !== LIVEKIT_PROTOCOL_VERSION) {
+    const reason = `protocol mismatch: host sent v${String(header.v)}, worker speaks v${LIVEKIT_PROTOCOL_VERSION}`;
+    if (header.phone) return abandon(reason);
     // Host and worker were not restarted together. Tell the caller's page, then let the host end it.
     await ctx.connect(undefined, AutoSubscribe.AUDIO_ONLY);
     await deps.markUpdating(ctx).catch(() => undefined);
@@ -6686,10 +6686,11 @@ export async function runCall(ctx: CallJob, deps: RunCallDeps = defaultDeps()): 
       'caller never joined',
     ).catch(() => undefined);
     await sleep(MISMATCH_NOTICE_MS);
-    return abandon(`protocol mismatch: host sent v${String(header.v)}, worker speaks v${LIVEKIT_PROTOCOL_VERSION}`);
+    return abandon(reason);
   }
   const geminiKey = deps.env.VOICE_MODE_GEMINI_API_KEY;
   if (!geminiKey) return abandon('VOICE_MODE_GEMINI_API_KEY is not set for the worker');
+  if (header.phone && !header.agentName) return abandon('phone job has no agent name');
   if (header.phone) return runPhoneJob(ctx, host, deps, geminiKey, abandon);
   const meta = header.call;
   if (!meta) return abandon('voice-mode worker: job metadata is not a NanoClaw voice call of this version');

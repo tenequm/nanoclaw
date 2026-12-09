@@ -17,19 +17,19 @@ import * as google from '@livekit/agents-plugin-google';
 import { SipCallError, SipClient } from 'livekit-server-sdk';
 import { z } from 'zod';
 
-import { PHONE_MAX_CALL_MS, PHONE_OUTCOMES } from './channels/voice-mode-protocol.js';
+import {
+  PHONE_ASK_TIMEOUT_MS,
+  PHONE_CALLEE_IDENTITY,
+  PHONE_MAX_CALL_MS,
+  PHONE_NUMBER_PATTERN,
+  PHONE_OUTCOMES,
+} from './channels/voice-mode-protocol.js';
 
-export { PHONE_MAX_CALL_MS, PHONE_OUTCOMES };
-export const PHONE_DEV_AGENT_NAME = 'nanoclaw-phone-dev';
-export const DEFAULT_PHONE_MODEL = 'gemini-4-live';
-export const DEFAULT_PHONE_VOICE = 'Kore';
-/** How long the callee is kept waiting for the owner's side before the agent takes the fallback. */
-export const PHONE_ASK_TIMEOUT_MS = 60_000;
-export const PHONE_RINGING_TIMEOUT_S = 40;
-/** A callee who picks up and says nothing for this long is greeted, as a person calling would. */
-export const PHONE_SILENT_PICKUP_MS = 4000;
-/** The callee's participant identity; nothing about the number goes into room state. */
-const CALLEE_IDENTITY = 'callee';
+const PHONE_DEV_AGENT_NAME = 'nanoclaw-phone-dev';
+const DEFAULT_PHONE_MODEL = 'gemini-4-live';
+const DEFAULT_PHONE_VOICE = 'Kore';
+const PHONE_RINGING_TIMEOUT_S = 40;
+const PHONE_SILENT_PICKUP_MS = 4000;
 
 /** What the owner's agent writes for one call. Free text, so it covers more than restaurants. */
 export interface PhoneBrief {
@@ -49,7 +49,7 @@ export interface PhoneBrief {
   facts?: string;
 }
 
-export interface PhoneOutcome {
+interface PhoneOutcome {
   status: (typeof PHONE_OUTCOMES)[number];
   /** What was agreed or why not, in English. */
   summary: string;
@@ -68,7 +68,7 @@ export interface PhoneReport {
   durationMs: number;
 }
 
-export interface PhoneDeps {
+interface PhoneDeps {
   brief: PhoneBrief;
   geminiKey: string;
   model?: string;
@@ -84,7 +84,7 @@ export interface PhoneDeps {
   log: Pick<Console, 'info' | 'warn'>;
 }
 
-export function phoneInstructions(brief: PhoneBrief): string {
+function phoneInstructions(brief: PhoneBrief): string {
   return [
     `You are placing a phone call to ${brief.callee} on behalf of ${brief.onBehalfOf}. You are an AI voice assistant, and the person who answers is busy staff, not a customer of yours.`,
     '',
@@ -129,128 +129,155 @@ export async function runPhoneCall(
   const started = Date.now();
   const transcript: PhoneReport['transcript'] = [];
   let outcome: PhoneOutcome | undefined;
-  let reported = false;
-  const report = async (status: PhoneReport['status'], detail?: string): Promise<void> => {
-    if (reported) return;
-    reported = true;
-    await deps.report({ status, outcome, detail, transcript, durationMs: Date.now() - started });
+  let status: PhoneReport['status'] = 'failed';
+  let detail: string | undefined;
+  let finishing: Promise<void> | undefined;
+  let endConversation!: () => void;
+  const closed = new Promise<void>((resolve) => {
+    endConversation = resolve;
+  });
+  let deadline: NodeJS.Timeout | undefined;
+  let silentPickup: NodeJS.Timeout | undefined;
+
+  const finish = (): Promise<void> => {
+    endConversation();
+    clearTimeout(deadline);
+    clearTimeout(silentPickup);
+    return (finishing ??= (async () => {
+      const result = { status, outcome, detail, transcript: [...transcript], durationMs: Date.now() - started };
+      try {
+        try {
+          await deps.report(result);
+        } catch {
+          await deps.report(result);
+        }
+      } catch (err) {
+        log.warn('phone call: could not deliver final report after retry', { err });
+      } finally {
+        await ctx.deleteRoom().catch(() => undefined);
+        ctx.shutdown('phone call ended');
+      }
+    })());
   };
 
-  await ctx.connect();
-  let identity: string | undefined;
-  if (deps.dial) {
-    try {
-      identity = await deps.dial(ctx.room.name!);
-    } catch (err) {
-      const sip = err instanceof SipCallError ? `${String(err.sipStatusCode)} ${err.sipStatus ?? ''}`.trim() : '';
-      // 5xx is the trunk or the carrier; everything else is the callee not taking the call.
-      const failed = !(err instanceof SipCallError) || (err.sipStatusCode ?? 0) >= 500;
-      log.warn('phone call: not connected', { err, sip });
-      await report(failed ? 'failed' : 'not_answered', sip || (err as Error).message);
-      await ctx.deleteRoom().catch(() => undefined);
-      ctx.shutdown('phone call not connected');
-      return;
+  ctx.addShutdownCallback(finish);
+  try {
+    await ctx.connect();
+    if (finishing) return;
+    let identity: string | undefined;
+    if (deps.dial) {
+      try {
+        identity = await deps.dial(ctx.room.name!);
+      } catch (err) {
+        const code = err instanceof SipCallError ? err.sipStatusCode : undefined;
+        if (code && ((code >= 400 && code < 500) || (code >= 600 && code < 700))) status = 'not_answered';
+        detail = code && err instanceof SipCallError ? `${code} ${err.sipStatus ?? ''}`.trim() : (err as Error).message;
+        log.warn('phone call: not connected', { code });
+        return;
+      }
     }
-  }
-  const callee = await ctx.waitForParticipant(identity);
+    if (finishing) return;
+    deadline = setTimeout(() => {
+      log.warn('phone call: over its time limit; hanging up');
+      void finish();
+    }, PHONE_MAX_CALL_MS);
 
-  const askAssistant = llm.tool({
-    name: 'ask_assistant',
-    description:
-      "Ask the owner's assistant a question you cannot answer from the brief, or whether an offer outside the brief is acceptable. The answer arrives a little later; keep the line meanwhile.",
-    parameters: z.object({
-      question: z.string().describe('The question in English, with the options the person offered.'),
-    }),
-    onDuplicate: 'reject',
-    execute: async ({ question }, { ctx: run, abortSignal }) => {
-      await run.update(
-        'The question was sent. Tell the person you are checking and ask them to hold a moment. Do not guess the answer.',
-      );
-      const answer = await deps
-        .ask(question, AbortSignal.any([abortSignal, AbortSignal.timeout(PHONE_ASK_TIMEOUT_MS)]))
-        .catch((err: unknown) => {
-          log.warn('phone call: the question got no answer', { err });
-          return null;
-        });
-      return answer
-        ? `The owner's assistant answers: ${answer}`
-        : 'No answer came. Do not commit to anything outside the brief: say the owner will confirm by phone, and record a callback.';
-    },
-  });
-  const recordOutcome = llm.tool({
-    name: 'record_outcome',
-    description: 'Record the result of the call, once, before saying goodbye.',
-    parameters: z.object({
-      status: z
-        .enum(PHONE_OUTCOMES)
-        .describe(
-          'achieved: the goal was agreed and confirmed; declined: they said no; callback: the owner has to follow up; no_human: a machine answered; other: anything else.',
-        ),
-      summary: z.string().describe('What was agreed or why not, in English.'),
-      confirmed: z.string().optional().describe('What the person confirmed: date, time, party size, name.'),
-    }),
-    execute: async (result) => {
-      outcome = result;
-      return 'Recorded. Call end_call now.';
-    },
-  });
-
-  const session = new voice.AgentSession({
-    llm: new google.realtime.RealtimeModel({
-      model: deps.model ?? DEFAULT_PHONE_MODEL,
-      apiKey: deps.geminiKey,
-      voice: deps.voice ?? DEFAULT_PHONE_VOICE,
-      language: brief.language,
-    }),
-  });
-  session.on(voice.AgentSessionEventTypes.ConversationItemAdded, ({ item }) => {
-    if (item.type !== 'message' || (item.role !== 'assistant' && item.role !== 'user')) return;
-    const text = item.textContent?.trim();
-    if (text) transcript.push({ role: item.role === 'assistant' ? 'agent' : 'callee', text });
-  });
-  const closed = new Promise<void>((resolve) => {
-    session.on(voice.AgentSessionEventTypes.Close, () => resolve());
-  });
-  const deadline = setTimeout(() => {
-    log.warn('phone call: over its time limit; hanging up');
-    void ctx.deleteRoom().catch(() => undefined);
-  }, PHONE_MAX_CALL_MS);
-  ctx.addShutdownCallback(async () => {
-    clearTimeout(deadline);
-    await report('answered');
-  });
-
-  // No greeting: on an outbound call the person who answers speaks first, unless they stay silent.
-  await session.start({
-    agent: new voice.Agent({
-      instructions: phoneInstructions(brief),
-      tools: [
-        askAssistant,
-        recordOutcome,
-        beta.createEndCallTool({
-          deleteRoom: true,
-          endInstructions: 'Thank the person and say goodbye in one short sentence.',
-        }),
-      ],
-    }),
-    room: ctx.room,
-    inputOptions: { participantIdentity: callee.identity },
-  });
-  let calleeSpoke = false;
-  session.on(voice.AgentSessionEventTypes.UserStateChanged, ({ newState }) => {
-    if (newState === 'speaking') calleeSpoke = true;
-  });
-  const silentPickup = setTimeout(() => {
-    if (calleeSpoke) return;
-    session.generateReply({
-      instructions:
-        'The call was answered but nobody has spoken. Say hello and introduce yourself as your instructions say.',
+    const callee = await ctx.waitForParticipant(identity);
+    if (finishing) return;
+    const askAssistant = llm.tool({
+      name: 'ask_assistant',
+      description:
+        "Ask the owner's assistant a question you cannot answer from the brief, or whether an offer outside the brief is acceptable. The answer arrives a little later; keep the line meanwhile.",
+      parameters: z.object({
+        question: z.string().describe('The question in English, with the options the person offered.'),
+      }),
+      onDuplicate: 'reject',
+      execute: async ({ question }, { ctx: run, abortSignal }) => {
+        await run.update(
+          'The question was sent. Tell the person you are checking and ask them to hold a moment. Do not guess the answer.',
+        );
+        const answer = await deps
+          .ask(question, AbortSignal.any([abortSignal, AbortSignal.timeout(PHONE_ASK_TIMEOUT_MS)]))
+          .catch((err: unknown) => {
+            log.warn('phone call: the question got no answer', { err });
+            return null;
+          });
+        return answer
+          ? `The owner's assistant answers: ${answer}`
+          : 'No answer came. Do not commit to anything outside the brief: say the owner will confirm by phone, and record a callback.';
+      },
     });
-  }, PHONE_SILENT_PICKUP_MS);
-  await closed;
-  clearTimeout(silentPickup);
-  clearTimeout(deadline);
-  await report('answered');
+    const recordOutcome = llm.tool({
+      name: 'record_outcome',
+      description: 'Record the result of the call, once, before saying goodbye.',
+      parameters: z.object({
+        status: z
+          .enum(PHONE_OUTCOMES)
+          .describe(
+            'achieved: the goal was agreed and confirmed; declined: they said no; callback: the owner has to follow up; no_human: a machine answered; other: anything else.',
+          ),
+        summary: z.string().describe('What was agreed or why not, in English.'),
+        confirmed: z.string().optional().describe('What the person confirmed: date, time, party size, name.'),
+      }),
+      execute: async (result) => {
+        outcome = result;
+        return 'Recorded. Call end_call now.';
+      },
+    });
+
+    const session = new voice.AgentSession({
+      llm: new google.realtime.RealtimeModel({
+        model: deps.model ?? DEFAULT_PHONE_MODEL,
+        apiKey: deps.geminiKey,
+        voice: deps.voice ?? DEFAULT_PHONE_VOICE,
+        language: brief.language,
+      }),
+    });
+    session.on(voice.AgentSessionEventTypes.ConversationItemAdded, ({ item }) => {
+      if (item.type !== 'message' || (item.role !== 'assistant' && item.role !== 'user')) return;
+      const text = item.textContent?.trim();
+      if (text) transcript.push({ role: item.role === 'assistant' ? 'agent' : 'callee', text });
+    });
+    session.on(voice.AgentSessionEventTypes.Close, endConversation);
+    let someoneSpoke = false;
+    session.on(voice.AgentSessionEventTypes.UserStateChanged, ({ newState }) => {
+      if (newState === 'speaking') someoneSpoke = true;
+    });
+    session.on(voice.AgentSessionEventTypes.AgentStateChanged, ({ newState }) => {
+      if (newState === 'speaking') someoneSpoke = true;
+    });
+    status = 'answered';
+    await session.start({
+      agent: new voice.Agent({
+        instructions: phoneInstructions(brief),
+        tools: [
+          askAssistant,
+          recordOutcome,
+          beta.createEndCallTool({
+            deleteRoom: false,
+            endInstructions: 'Thank the person and say goodbye in one short sentence.',
+          }),
+        ],
+      }),
+      room: ctx.room,
+      inputOptions: { participantIdentity: callee.identity },
+    });
+    if (finishing) return;
+    silentPickup = setTimeout(() => {
+      if (someoneSpoke) return;
+      session.generateReply({
+        instructions:
+          'The call was answered but nobody has spoken. Say hello and introduce yourself as your instructions say.',
+      });
+    }, PHONE_SILENT_PICKUP_MS);
+    await closed;
+  } catch (err) {
+    status = 'failed';
+    detail = err instanceof Error ? err.message : 'Phone worker failed';
+    log.warn('phone call: session failed', { err });
+  } finally {
+    await finish();
+  }
 }
 
 /** Dials `brief.to` through the project's outbound trunk; for PhoneDeps.dial. */
@@ -259,6 +286,8 @@ export function sipDial(
   brief: PhoneBrief,
 ): (roomName: string) => Promise<string> {
   return async (roomName) => {
+    if (typeof brief.to !== 'string' || !PHONE_NUMBER_PATTERN.test(brief.to))
+      throw new Error('Use an E.164 number with 8 to 15 digits');
     const trunk = env.VOICE_MODE_PHONE_TRUNK_ID;
     if (!trunk) throw new Error('VOICE_MODE_PHONE_TRUNK_ID is not set');
     const host = (env.LIVEKIT_URL ?? '').replace(/^ws/, 'http');
@@ -267,7 +296,7 @@ export function sipDial(
       brief.to,
       roomName,
       {
-        participantIdentity: CALLEE_IDENTITY,
+        participantIdentity: PHONE_CALLEE_IDENTITY,
         participantName: brief.callee,
         waitUntilAnswered: true,
         ringingTimeout: PHONE_RINGING_TIMEOUT_S,
@@ -275,7 +304,7 @@ export function sipDial(
         krispEnabled: true,
       },
     );
-    return CALLEE_IDENTITY;
+    return PHONE_CALLEE_IDENTITY;
   };
 }
 

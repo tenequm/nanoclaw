@@ -1425,7 +1425,7 @@ describe('livekit voice path (fake LiveKit, real webhook server)', () => {
     expect(h.lk.deleted).toEqual(h.lk.rooms);
   });
 
-  it('teardown awaits the delete of a room replaced while connecting', async () => {
+  it('teardown awaits the delete of a replaced room even if phone teardown rejects', async () => {
     let release!: () => void;
     h.lk.createGate = new Promise((r) => (release = r));
     const create = vi.spyOn(h.lk, 'createRoom');
@@ -1443,6 +1443,7 @@ describe('livekit voice path (fake LiveKit, real webhook server)', () => {
     };
     release();
     await settle();
+    vi.spyOn(h.adapter.phoneCalls, 'close').mockRejectedValueOnce(new Error('phone cleanup failed'));
     let tornDown = false;
     const teardown = h.adapter.teardown().then(() => (tornDown = true));
     await settle();
