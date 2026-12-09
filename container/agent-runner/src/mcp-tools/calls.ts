@@ -63,4 +63,75 @@ export const answerCall: McpToolDefinition = {
   },
 };
 
-registerTools([placeCall, answerCall]);
+const balanceResponse = z.object({ balance: z.string(), currency: z.string() });
+const callsResponse = z.object({
+  calls: z.array(
+    z.object({
+      to: z.string(),
+      from: z.string(),
+      start_time: z.string().nullable(),
+      duration: z.string().nullable(),
+      status: z.string(),
+      price: z.string().nullable(),
+      price_unit: z.string().nullable(),
+    }),
+  ),
+});
+
+async function readTwilio(url: string, label: string, format: (body: unknown) => string): Promise<string> {
+  const signal = AbortSignal.timeout(10_000);
+  try {
+    const response = await fetch(url, { signal });
+    if (response.status === 401 || response.status === 403) return `${label}: not granted through the gateway.`;
+    if (!response.ok) return `${label}: HTTP ${response.status}.`;
+    return format(await response.json());
+  } catch {
+    return `${label}: ${signal.aborted ? 'timed out' : 'unavailable'}.`;
+  }
+}
+
+export const phoneStatus: McpToolDefinition = {
+  tool: {
+    name: 'phone_status',
+    description:
+      'Check the Twilio balance before offering a call. About a minute after a call, use the five most recent calls to tell the owner what it cost. Each call includes its destination, caller ID, start time, duration, status and cost.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  async handler() {
+    const sid = process.env.PHONE_TWILIO_ACCOUNT_SID?.trim();
+    if (!sid)
+      return {
+        content: [{ type: 'text', text: 'Twilio is not configured. Set PHONE_TWILIO_ACCOUNT_SID on the host.' }],
+      };
+    const base = `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/`;
+    const parts = await Promise.all([
+      readTwilio(base + 'Balance.json', 'Twilio balance', (body) => {
+        const { balance, currency } = balanceResponse.parse(body);
+        return `Twilio balance: ${balance} ${currency}.`;
+      }),
+      readTwilio(base + 'Calls.json?PageSize=5', 'Recent calls', (body) => {
+        const { calls } = callsResponse.parse(body);
+        if (!calls.length) return 'No recent calls.';
+        return calls
+          .map((call) => {
+            const cost =
+              call.price === null
+                ? 'cost pending'
+                : `cost ${call.price.replace(/^-/, '')} ${call.price_unit ?? 'unit unknown'}`;
+            return [
+              call.start_time ?? 'start pending',
+              `to ${call.to}`,
+              `from ${call.from}`,
+              call.duration === null ? 'duration pending' : `${call.duration}s`,
+              call.status,
+              cost,
+            ].join(' | ');
+          })
+          .join('\n');
+      }),
+    ]);
+    return { content: [{ type: 'text', text: parts.join('\n') }] };
+  },
+};
+
+registerTools([placeCall, answerCall, phoneStatus]);
