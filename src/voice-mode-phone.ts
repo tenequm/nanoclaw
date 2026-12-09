@@ -17,12 +17,14 @@ import * as google from '@livekit/agents-plugin-google';
 import { SipCallError, SipClient } from 'livekit-server-sdk';
 import { z } from 'zod';
 
+import { PHONE_MAX_CALL_MS, PHONE_OUTCOMES } from './channels/voice-mode-protocol.js';
+
+export { PHONE_MAX_CALL_MS, PHONE_OUTCOMES };
 export const PHONE_DEV_AGENT_NAME = 'nanoclaw-phone-dev';
 export const DEFAULT_PHONE_MODEL = 'gemini-4-live';
 export const DEFAULT_PHONE_VOICE = 'Kore';
 /** How long the callee is kept waiting for the owner's side before the agent takes the fallback. */
 export const PHONE_ASK_TIMEOUT_MS = 60_000;
-export const PHONE_MAX_CALL_MS = 8 * 60_000;
 export const PHONE_RINGING_TIMEOUT_S = 40;
 /** A callee who picks up and says nothing for this long is greeted, as a person calling would. */
 export const PHONE_SILENT_PICKUP_MS = 4000;
@@ -47,7 +49,6 @@ export interface PhoneBrief {
   facts?: string;
 }
 
-export const PHONE_OUTCOMES = ['achieved', 'declined', 'callback', 'no_human', 'other'] as const;
 export interface PhoneOutcome {
   status: (typeof PHONE_OUTCOMES)[number];
   /** What was agreed or why not, in English. */
@@ -120,7 +121,10 @@ export function phoneInstructions(brief: PhoneBrief): string {
 }
 
 /** The call: dial (unless the callee is already there), talk from the brief, report. Resolves when it is over. */
-export async function runPhoneCall(ctx: JobContext, deps: PhoneDeps): Promise<void> {
+export async function runPhoneCall(
+  ctx: Pick<JobContext, 'connect' | 'room' | 'deleteRoom' | 'shutdown' | 'waitForParticipant' | 'addShutdownCallback'>,
+  deps: PhoneDeps,
+): Promise<void> {
   const { brief, log } = deps;
   const started = Date.now();
   const transcript: PhoneReport['transcript'] = [];

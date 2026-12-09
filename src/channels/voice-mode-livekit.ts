@@ -580,7 +580,7 @@ export function reply(
   res.end(body);
 }
 
-function defaultApi(config: LiveKitVoiceConfig): LiveKitServerApi {
+export function liveKitServerApi(config: LiveKitVoiceConfig): LiveKitServerApi {
   const host = config.serverUrl || config.url;
   const rooms = new RoomServiceClient(host, config.apiKey, config.apiSecret, { requestTimeout: 10 });
   const dispatch = new AgentDispatchClient(host, config.apiKey, config.apiSecret, { requestTimeout: 10 });
@@ -593,7 +593,7 @@ function defaultApi(config: LiveKitVoiceConfig): LiveKitServerApi {
   };
 }
 
-const sameSecret = (a: string, b: string): boolean => {
+export const sameSecret = (a: string, b: string): boolean => {
   const x = Buffer.from(a);
   const y = Buffer.from(b);
   return x.length === y.length && timingSafeEqual(x, y);
@@ -630,7 +630,7 @@ export async function readJsonObject(
 }
 
 export function createLiveKitVoice(config: LiveKitVoiceConfig, host: LiveKitHost): LiveKitVoice {
-  const api = config.api ?? defaultApi(config);
+  const api = config.api ?? liveKitServerApi(config);
   const agentName = config.agentName || DEFAULT_LIVEKIT_AGENT_NAME;
   const languages = config.languages?.length ? [...config.languages] : [...DEFAULT_VOICE_LANGUAGES];
   // What every turn tells the agent about the caller's language; the same for the engine's life.

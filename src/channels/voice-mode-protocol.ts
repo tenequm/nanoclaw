@@ -85,6 +85,17 @@ export function baseLanguage(code: string): string {
   return code.split('-')[0].toLowerCase();
 }
 
+export interface PhoneJobMetadata {
+  v: number;
+  callId: string;
+  callerIdentity: 'callee';
+  agentName: string;
+  phone: true;
+}
+
+export const PHONE_OUTCOMES = ['achieved', 'declined', 'callback', 'no_human', 'other'] as const;
+export const PHONE_MAX_CALL_MS = 8 * 60_000;
+
 /** What the worker receives as job metadata. Nothing secret: agents-js logs the whole job on some paths. */
 export interface LiveKitJobMetadata {
   /** LIVEKIT_PROTOCOL_VERSION; a worker of another version tells the page it is updating and leaves. */

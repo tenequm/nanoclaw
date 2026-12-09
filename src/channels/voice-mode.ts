@@ -36,6 +36,7 @@ import {
 } from './voice-mode-line.js';
 import {
   createLiveKitVoice,
+  liveKitServerApi,
   JSON_HEADERS,
   MINUTE_MS,
   readJsonObject,
@@ -71,6 +72,7 @@ import {
   type RecallMeetBridge,
   type RecallMeetConfig,
 } from './meet-recall.js';
+import { PhoneCalls } from '../modules/phone-call/index.js';
 import { readEnvFile } from '../env.js';
 import { RECALL_UPGRADE_SEGMENT } from '../modules/meet-jev/ingress/recall.js';
 import { encryptionKey } from '../secret-seal.js';
@@ -229,6 +231,7 @@ export interface VoiceModeChannelAdapter extends ChannelAdapter {
   handleVoiceCommand(event: InboundEvent, privateReply?: PrivateReply): Promise<boolean>;
   /** `/meet`'s meetings (voice-mode-meet.ts); null when no Recall client is configured. */
   readonly meetings: Meetings | null;
+  readonly phoneCalls: PhoneCalls;
   startAppCall: ReturnType<typeof createCallPage>['start'];
   resumeAppCall: ReturnType<typeof createCallPage>['resume'];
   endAppCall: ReturnType<typeof createCallPage>['end'];
@@ -339,7 +342,9 @@ export function createVoiceModeAdapter(config: VoiceModeConfig): VoiceModeChanne
       log.info('livekit-voice-mode: agent running for the call', { callId, sessionId: session.id });
   };
 
-  const livekit = createLiveKitVoice(config.livekit, {
+  const livekitConfig = { ...config.livekit, api: config.livekit.api ?? liveKitServerApi(config.livekit) };
+  const phoneCalls = new PhoneCalls(livekitConfig);
+  const livekit = createLiveKitVoice(livekitConfig, {
     // Deferred: resolveCallLine needs the catalog, declared below.
     resolveLine: (platformId, options) => resolveCallLine(platformId, options),
     admitStart,
@@ -559,6 +564,9 @@ export function createVoiceModeAdapter(config: VoiceModeConfig): VoiceModeChanne
     const route = parsed;
     try {
       // A hung-up call's worker still posts its draft's last finals while teardown waits for it.
+      if (setup && route.startsWith('livekit/agent/phone/')) {
+        return await phoneCalls.handle(req, res, route.slice('livekit/agent/phone/'.length), url);
+      }
       if (setup && route.startsWith('livekit/agent/')) return await livekit.handleAgentHttp(req, res, route, url);
       // The shared webhook server has no unregister; after teardown the routes stay reachable
       // and must refuse rather than start calls for a channel that is no longer running.
@@ -628,6 +636,7 @@ export function createVoiceModeAdapter(config: VoiceModeConfig): VoiceModeChanne
     handleVoiceCommand: (event: InboundEvent, privateReply?: PrivateReply): Promise<boolean> =>
       handleVoiceCommand(event, callUrl, privateReply),
     meetings,
+    phoneCalls,
 
     async setup(cfg: ChannelSetup): Promise<void> {
       setup = cfg;
@@ -693,7 +702,7 @@ export function createVoiceModeAdapter(config: VoiceModeConfig): VoiceModeChanne
       const server = pageServer;
       pageServer = undefined;
       try {
-        await livekit.teardown();
+        await Promise.all([livekit.teardown(), phoneCalls.close()]);
       } finally {
         transcripts?.close();
         if (server) {
