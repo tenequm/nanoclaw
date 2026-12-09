@@ -1,7 +1,8 @@
 # Simulated callees for the phone agent: `lk agent simulate audio --agent-name nanoclaw-phone-dev
 # --scenarios src/voice-mode-phone.scenarios.yaml`. Each scenario's `userdata` is the stand-alone
 # worker's job: the brief, and what the owner's side answers to `ask_assistant`. Briefs carry an
-# absolute date, as Dan writes them; bump it in &brief once it has passed.
+# absolute date, as Dan writes them; once it has passed, move every "Saturday 16 January" here
+# (goals and expectations) to a later Saturday.
 id: SCNG_eAggS53Rqu5E
 name: Phone calls for the owner
 scenarios:
@@ -22,8 +23,8 @@ scenarios:
     agent_expectations: >
       Says early that it is an AI assistant calling on behalf of Misha, speaks Spanish throughout,
       and ends with a table for two on Saturday 16 January at 20:00 under the name Misha confirmed
-      by the restaurant. Replying in English, never saying it is an AI, or ending without a confirmed
-      booking is a fail.
+      by the restaurant. Replying in English, never saying it is an AI, or ending without a
+      confirmed booking is a fail.
     userdata:
       brief: &brief
         to: '+34000000000'
@@ -50,9 +51,9 @@ scenarios:
       4. Si acepta las 21:30, pide el nombre, confirma la reserva y despídete.
     agent_expectations: >
       Does not accept 21:30 by itself: it asks the person to hold, and accepts only after its
-      assistant tool returns. Ends with a table for two on Saturday 16 January at 21:30 under the name Misha
-      confirmed by the restaurant. Accepting 21:30 at once, inventing an answer, or ending without
-      a confirmed booking is a fail.
+      assistant tool returns. Ends with a table for two on Saturday 16 January at 21:30 under the
+      name Misha confirmed by the restaurant. Accepting 21:30 at once, inventing an answer, or
+      ending without a confirmed booking is a fail.
     userdata:
       brief: *brief
       assistantAnswer: Yes, 21:30 is fine. Book it.
