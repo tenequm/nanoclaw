@@ -205,6 +205,12 @@ export function approvalCardThread(session: Session, target: MessagingGroup): st
 
 /** Send a chat to the agent's session. Used by callers and by the response handler. */
 export async function notifyAgent(session: Session, text: string, sender = 'system'): Promise<void> {
+  await writeAgentChat(session, text, sender);
+  await wakeAgent(session);
+}
+
+/** notifyAgent without the wake, for a caller that must not write twice when only the wake fails. */
+export async function writeAgentChat(session: Session, text: string, sender = 'system'): Promise<void> {
   await writeSessionMessage(session.agent_group_id, session.id, {
     id: `sys-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     kind: 'chat',
@@ -214,6 +220,9 @@ export async function notifyAgent(session: Session, text: string, sender = 'syst
     threadId: null,
     content: JSON.stringify({ text, sender, senderId: sender }),
   });
+}
+
+export async function wakeAgent(session: Session): Promise<void> {
   const fresh = await getSession(session.id);
   if (fresh) await requestWake(fresh, 'inbound-message');
 }

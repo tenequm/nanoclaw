@@ -99,6 +99,7 @@ export interface PhoneJobMetadata {
   phone: true;
 }
 
+export const PHONE_CALL_STATUSES = ['answered', 'not_answered', 'failed'] as const;
 export const PHONE_OUTCOMES = ['achieved', 'declined', 'callback', 'no_human', 'other'] as const;
 export const PHONE_MAX_CALL_MS = 8 * 60_000;
 

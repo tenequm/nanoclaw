@@ -4,8 +4,15 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 
 import { fenceForCard, quoteForCard } from '../../card-text.js';
-import { getChannelAdapter } from '../../channels/channel-registry.js';
-import type { LiveKitServerApi, LiveKitVoiceConfig } from '../../channels/voice-mode-livekit.js';
+import { liveVoiceAdapter } from '../../channels/voice-mode-chat.js';
+import {
+  JSON_HEADERS,
+  readJsonObject,
+  reply,
+  sameSecret,
+  type LiveKitServerApi,
+  type LiveKitVoiceConfig,
+} from '../../channels/voice-mode-livekit.js';
 import {
   DEFAULT_LIVEKIT_AGENT_NAME,
   LIVEKIT_PROTOCOL_VERSION,
@@ -14,11 +21,11 @@ import {
   PHONE_ASK_REPLY_MS,
   PHONE_ASK_HOLD_MS,
   PHONE_CALLEE_IDENTITY,
+  PHONE_CALL_STATUSES,
   PHONE_OUTCOMES,
   liveKitCallSecret,
   type PhoneJobMetadata,
 } from '../../channels/voice-mode-protocol.js';
-import type { VoiceModeChannelAdapter } from '../../channels/voice-mode.js';
 import { getAgentGroup } from '../../db/agent-groups.js';
 import { reenterGuardedDeliveryAction, registerDeliveryAction } from '../../delivery.js';
 import { envValue } from '../../env.js';
@@ -26,15 +33,26 @@ import { HOLD, DENY, defineGuardedAction, unguarded } from '../../guard/index.js
 import { log } from '../../log.js';
 import type { Session } from '../../types.js';
 import type { PhoneBrief, PhoneReport } from '../../voice-mode-phone.js';
-import { notifyAgent, registerApprovalHandler, requestApproval } from '../approvals/primitive.js';
+import {
+  notifyAgent,
+  registerApprovalHandler,
+  requestApproval,
+  wakeAgent,
+  writeAgentChat,
+} from '../approvals/primitive.js';
 import { isOwner } from '../permissions/db/user-roles.js';
+
+const BRIEF_CLAIM_MS = 30_000;
+const REPORT_GRACE_MS = 120_000;
+const APPROVAL_TTL_MS = 30 * 60_000;
+const MAX_ROUTE_BODY_BYTES = 16 * 1024;
+const MAX_REPORT_BODY_BYTES = 256 * 1024;
+const MAX_HANDLED_REQUESTS = 10_000;
 
 const textField = (max: number) => z.string().trim().min(1).max(max);
 const placeRequest = z.object({
   requestId: textField(128),
-  to: z
-    .string()
-    .regex(PHONE_NUMBER_PATTERN, 'PHONE_CALL_ALLOWED_PREFIXES requires an E.164 number with 8 to 15 digits'),
+  to: z.string().regex(PHONE_NUMBER_PATTERN, 'Use an E.164 number with 8 to 15 digits'),
   callee: textField(256),
   onBehalfOf: textField(256),
   language: textField(64),
@@ -44,7 +62,7 @@ const placeRequest = z.object({
 });
 const answerRequest = z.object({ callId: textField(128), questionId: textField(128), answer: textField(2000) });
 const reportSchema = z.object({
-  status: z.enum(['answered', 'not_answered', 'failed']),
+  status: z.enum(PHONE_CALL_STATUSES),
   durationMs: z.number().int().nonnegative(),
   detail: z.string().optional(),
   outcome: z
@@ -85,9 +103,7 @@ function reportText(call: LiveCall, report: PhoneReport): string {
         .filter(Boolean)
         .join('\n'),
     ),
-  ]
-    .filter(Boolean)
-    .join('\n');
+  ].join('\n');
 }
 
 export class PhoneCalls {
@@ -135,7 +151,11 @@ export class PhoneCalls {
       session,
       brief,
       state: 'dispatched',
-      timer: this.deadline(callId, 30_000, 'the worker did not fetch its brief within 30 seconds'),
+      timer: this.deadline(
+        callId,
+        BRIEF_CLAIM_MS,
+        `no worker took the call within ${BRIEF_CLAIM_MS / 1000} seconds (none running, or one of another version)`,
+      ),
     };
     this.calls.set(callId, call);
     const metadata: PhoneJobMetadata = {
@@ -172,14 +192,13 @@ export class PhoneCalls {
     call.pending.resolve(answer);
   }
 
-  async handle(req: http.IncomingMessage, res: http.ServerResponse, route: string, url: URL): Promise<void> {
-    const { readJsonObject, reply, JSON_HEADERS, sameSecret } = await import('../../channels/voice-mode-livekit.js');
+  async handle(req: http.IncomingMessage, res: http.ServerResponse, route: string): Promise<void> {
     if (req.method !== 'POST') return reply(res, 405, 'POST only');
     const auth = req.headers.authorization ?? '';
     if (!auth.startsWith('Bearer ') || auth.length === 7) return reply(res, 409, 'No such call');
-    const body = await readJsonObject(req, route === 'report' ? 256 * 1024 : 16 * 1024, {});
+    const body = await readJsonObject(req, route === 'report' ? MAX_REPORT_BODY_BYTES : MAX_ROUTE_BODY_BYTES, {});
     if (!body) return reply(res, 400, 'Body must be a small JSON object');
-    const id = body.callId ?? url.searchParams.get('callId');
+    const id = body.callId;
     const call = typeof id === 'string' ? this.calls.get(id) : undefined;
     if (!call || !sameSecret(auth.slice(7), liveKitCallSecret(this.config.apiSecret, call.callId))) {
       return reply(res, 409, 'No such call');
@@ -189,7 +208,11 @@ export class PhoneCalls {
       if (call.state !== 'dispatched') return reply(res, 409, 'Brief already fetched');
       clearTimeout(call.timer);
       call.state = 'fetched';
-      call.timer = this.deadline(call.callId, PHONE_MAX_CALL_MS + 120_000, 'the worker did not return a report');
+      call.timer = this.deadline(
+        call.callId,
+        PHONE_MAX_CALL_MS + REPORT_GRACE_MS,
+        'the worker did not return a report',
+      );
       return reply(res, 200, JSON.stringify(call.brief), JSON_HEADERS);
     }
     if (call.state !== 'fetched') return reply(res, 409, 'Call is not taking updates');
@@ -197,6 +220,8 @@ export class PhoneCalls {
       const question = textField(2000).safeParse(body.question);
       if (!question.success) return reply(res, 400, 'Invalid question');
       if (call.pending) return reply(res, 409, 'A question is already pending');
+      // A worker that gave up while the body was read has already closed; no 'close' would come.
+      if (res.destroyed) return;
       const questionId = randomBytes(6).toString('hex');
       const answer = await new Promise<string | null>((resolve) => {
         const cancel = () => settle(null);
@@ -224,13 +249,18 @@ export class PhoneCalls {
       call.state = 'reporting';
       call.pending?.resolve(null);
       try {
-        await notifyAgent(call.session, reportText(call, parsed.data), 'phone-call');
+        await writeAgentChat(call.session, reportText(call, parsed.data), 'phone-call');
       } catch (err) {
         call.state = 'fetched';
         throw err;
       }
+      // Written once: a retried report finds no call, and a slow container spawn cannot outlast the worker's request.
       this.finish(call);
-      return reply(res, 204, '');
+      reply(res, 204, '');
+      void wakeAgent(call.session).catch((err: unknown) =>
+        log.warn('Could not wake the agent for its phone report', { callId: call.callId, err }),
+      );
+      return;
     }
     reply(res, 404, 'Not found');
   }
@@ -241,7 +271,7 @@ export class PhoneCalls {
 }
 
 function activeCalls(): PhoneCalls | undefined {
-  const adapter = getChannelAdapter('voice-mode') as VoiceModeChannelAdapter | undefined;
+  const adapter = liveVoiceAdapter();
   return adapter?.isConnected() ? adapter.phoneCalls : undefined;
 }
 
@@ -272,6 +302,8 @@ const placeGuard = defineGuardedAction({
       return DENY('your agent group is not in PHONE_CALL_AGENT_GROUPS');
     if (grant && (!grant.approver_user_id || !(await isOwner(grant.approver_user_id))))
       return DENY('the approver is no longer an owner');
+    if (grant && !(Date.now() - Date.parse(grant.created_at) <= APPROVAL_TTL_MS))
+      return DENY(`the approval came more than ${APPROVAL_TTL_MS / 60_000} minutes after the request; ask again`);
     return HOLD('the owner approves each phone call');
   },
 });
@@ -295,8 +327,10 @@ registerDeliveryAction(
         return false;
       }
       if (!grant) {
-        if (handledRequests.has(parsed.data.requestId)) return false;
-        handledRequests.add(parsed.data.requestId);
+        const key = `${session.id}:${parsed.data.requestId}`;
+        if (handledRequests.has(key)) return false;
+        handledRequests.add(key);
+        if (handledRequests.size > MAX_HANDLED_REQUESTS) handledRequests.delete(handledRequests.values().next().value!);
       }
       if (
         !envList('PHONE_CALL_ALLOWED_PREFIXES').some(
@@ -331,10 +365,19 @@ registerDeliveryAction(
           payload,
           ownerOnly: true,
           title: 'Approve outbound phone call',
-          question: `Call ${quoteForCard(payload.callee)} at ${quoteForCard(payload.to)}?\nGoal: ${quoteForCard(payload.goal)}`,
+          question: [
+            `Call ${quoteForCard(payload.callee)} at ${quoteForCard(payload.to)}?`,
+            `Requested by ${quoteForCard(group.name)}, on behalf of ${quoteForCard(payload.onBehalfOf)}, in ${quoteForCard(payload.language)}.`,
+            'Goal:',
+            fenceForCard(payload.goal),
+            'May agree without asking:',
+            payload.mayAccept ? fenceForCard(payload.mayAccept) : 'only what the goal says',
+            'Facts it may give:',
+            payload.facts ? fenceForCard(payload.facts) : 'none',
+          ].join('\n'),
         });
       } catch (err) {
-        handledRequests.delete(payload.requestId);
+        handledRequests.delete(`${session.id}:${payload.requestId}`);
         throw err;
       }
     },

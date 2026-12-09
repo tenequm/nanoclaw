@@ -802,7 +802,7 @@ describe('job metadata', () => {
     },
   );
 
-  it('abandons a refused phone brief without joining the room or publishing tracks', async () => {
+  it("leaves a refused phone brief's room to the worker that holds it", async () => {
     const { ctx, job } = fakeJob({
       v: LIVEKIT_PROTOCOL_VERSION,
       callId: 'phone-id',
@@ -813,7 +813,7 @@ describe('job metadata', () => {
     const fetchImpl = vi.fn(async () => new Response(null, { status: 409 }));
     const worker = callDeps(fetchImpl, fakeVoice());
     await runCall(ctx, worker);
-    expect(fetchImpl).toHaveBeenCalledWith(
+    expect(fetchImpl).toHaveBeenCalledExactlyOnceWith(
       expect.stringMatching(/phone\/brief$/),
       expect.objectContaining({
         body: JSON.stringify({ callId: 'phone-id' }),
@@ -824,6 +824,39 @@ describe('job metadata', () => {
     );
     expect(worker.publishTracks).not.toHaveBeenCalled();
     expect(job.connect).not.toHaveBeenCalled();
+    expect(job.deleteRoom).not.toHaveBeenCalled();
+    expect(job.shutdown).toHaveBeenCalledWith('phone brief refused');
+  });
+
+  it('reports a failed call when the phone brief cannot be read, then abandons it', async () => {
+    const { ctx, job } = fakeJob({
+      v: LIVEKIT_PROTOCOL_VERSION,
+      callId: 'phone-id',
+      callerIdentity: 'callee',
+      agentName: 'Andy',
+      phone: true,
+    });
+    const fetchImpl = vi.fn<typeof fetch>(async (url) =>
+      String(url).endsWith('/brief') ? new Response('not json', { status: 200 }) : new Response(null, { status: 204 }),
+    );
+    await runCall(ctx, callDeps(fetchImpl, fakeVoice()));
+    expect(
+      fetchImpl.mock.calls.map(([url, init]) => [String(url).split('/phone/')[1], JSON.parse(String(init?.body))]),
+    ).toEqual([
+      ['brief', { callId: 'phone-id' }],
+      [
+        'report',
+        {
+          callId: 'phone-id',
+          status: 'failed',
+          detail: 'could not fetch the phone brief',
+          durationMs: 0,
+          transcript: [],
+        },
+      ],
+    ]);
+    expect(job.connect).not.toHaveBeenCalled();
+    expect(job.deleteRoom).toHaveBeenCalledOnce();
     expect(job.shutdown).toHaveBeenCalledWith('could not fetch the phone brief');
   });
 

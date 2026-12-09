@@ -98,6 +98,7 @@ import {
 const ACCESS_CHECK_INTERVAL_MS = 5000;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
+const PHONE_ROUTE = 'livekit/agent/phone/';
 
 /** A `PATCH /voice/tts` body is one small object: `{provider, model?, voice?}` or `{"reset": true}`. */
 const MAX_TTS_BODY_BYTES = 1024;
@@ -563,10 +564,9 @@ export function createVoiceModeAdapter(config: VoiceModeConfig): VoiceModeChanne
     if (parsed === null) return reply(res, 404, 'Not found');
     const route = parsed;
     try {
+      if (setup && route.startsWith(PHONE_ROUTE))
+        return await phoneCalls.handle(req, res, route.slice(PHONE_ROUTE.length));
       // A hung-up call's worker still posts its draft's last finals while teardown waits for it.
-      if (setup && route.startsWith('livekit/agent/phone/')) {
-        return await phoneCalls.handle(req, res, route.slice('livekit/agent/phone/'.length), url);
-      }
       if (setup && route.startsWith('livekit/agent/')) return await livekit.handleAgentHttp(req, res, route, url);
       // The shared webhook server has no unregister; after teardown the routes stay reachable
       // and must refuse rather than start calls for a channel that is no longer running.

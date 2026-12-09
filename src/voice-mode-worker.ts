@@ -96,7 +96,6 @@ import {
   MAX_TURN_TEXT_BYTES,
   REVIEW_RPC,
   WORKER_REQUEST_TIMEOUT_MS,
-  PHONE_ASK_TIMEOUT_MS,
   PHONE_CALLEE_IDENTITY,
   type CallCommand,
   type CallDraft,
@@ -250,12 +249,11 @@ export class HostLink {
     body: Record<string, unknown> = {},
     signal?: AbortSignal,
   ): Promise<Response> {
-    const timeout = AbortSignal.timeout(path === 'phone/ask' ? PHONE_ASK_TIMEOUT_MS : WORKER_REQUEST_TIMEOUT_MS);
     return this.fetchImpl(this.url(path), {
       method: 'POST',
       headers: { Authorization: `Bearer ${this.link.secret}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ callId: this.link.callId, ...body }),
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      signal: signal ?? AbortSignal.timeout(WORKER_REQUEST_TIMEOUT_MS),
     });
   }
 
@@ -6557,6 +6555,7 @@ function defaultDeps(): RunCallDeps {
   const env = (callEnv ??= workerEnv([
     ...PHONE_ENV_KEYS,
     'LIVEKIT_URL',
+    'LIVEKIT_WORKER_URL',
     'LIVEKIT_API_KEY',
     'VOICE_MODE_GEMINI_API_KEY',
     'VOICE_MODE_ELEVENLABS_API_KEY',
@@ -6599,18 +6598,28 @@ async function runPhoneJob(
   geminiKey: string,
   abandon: (reason: string) => Promise<void>,
 ): Promise<void> {
-  let brief: PhoneBrief;
-  try {
-    const res = await host.post('phone/brief');
-    if (!res.ok) throw new Error('brief refused');
-    brief = (await res.json()) as PhoneBrief;
-  } catch {
-    return abandon('could not fetch the phone brief');
-  }
   const report = async (result: PhoneReport) => {
     const res = await host.post('phone/report', { ...result });
     if (!res.ok) throw new Error(`host refused the phone report (${res.status})`);
   };
+  let brief: PhoneBrief;
+  try {
+    const res = await host.post('phone/brief');
+    if (res.status === 409) {
+      // Another worker holds this call, or the host already ended it: the room is not this job's to delete.
+      log.warn('voice-mode worker: the host refused the phone brief', { status: res.status });
+      ctx.shutdown('phone brief refused');
+      return;
+    }
+    if (!res.ok) throw new Error(`brief refused (${res.status})`);
+    brief = (await res.json()) as PhoneBrief;
+  } catch {
+    // The host may have handed the brief out before the response was lost; end its call now, not at its deadline.
+    await report({ status: 'failed', detail: 'could not fetch the phone brief', durationMs: 0, transcript: [] }).catch(
+      () => undefined,
+    );
+    return abandon('could not fetch the phone brief');
+  }
   const started = Date.now();
   try {
     const { runPhoneCall, sipDial } = await import('./voice-mode-phone.js');

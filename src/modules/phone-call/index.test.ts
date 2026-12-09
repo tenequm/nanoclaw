@@ -14,7 +14,7 @@ import { initTestDb, closeDb, runMigrations } from '../../db/index.js';
 import { createSession, getPendingApprovalsByAction } from '../../db/sessions.js';
 import * as wake from '../../request-wake.js';
 import * as mailbox from '../../session-manager.js';
-import { quoteForCard } from '../../card-text.js';
+import { fenceForCard, quoteForCard } from '../../card-text.js';
 import { handleApprovalsResponse } from '../approvals/response-handler.js';
 import * as dms from '../permissions/user-dm.js';
 import { grantRole, revokeRole } from '../permissions/db/user-roles.js';
@@ -134,7 +134,7 @@ beforeEach(async () => {
   const register = vi.spyOn(webhook, 'registerWebhookHandler').mockImplementation(() => {});
   vi.spyOn(webhook, 'registerRootHandler').mockImplementation(() => {});
   adapter = createVoiceModeAdapter({ publicUrl: 'http://localhost', livekit: { ...settings, api } });
-  vi.spyOn(registry, 'getChannelAdapter').mockReturnValue(adapter);
+  vi.spyOn(registry, 'getChannelAdapterExact').mockReturnValue(adapter);
   await adapter.setup({ onInbound: vi.fn(), onInboundEvent: vi.fn(), onMetadata: vi.fn(), onAction: vi.fn() });
   const [, handler] = register.mock.calls[0];
   server = http.createServer((req, res) => {
@@ -163,7 +163,8 @@ describe('outbound phone actions and worker routes', () => {
     expect(held).toHaveLength(1);
     const [card] = held;
     expect(card.approver_user_id).toBe('test:owner');
-    for (const field of [fields.callee, brief.to, fields.goal]) expect(card.question).toContain(quoteForCard(field));
+    for (const field of [fields.callee, brief.to]) expect(card.question).toContain(quoteForCard(field));
+    expect(card.question).toContain(fenceForCard(fields.goal));
     expect(await click(card.approval_id, 'approve', 'admin')).toBe('refused');
     expect(api.createDispatch).not.toHaveBeenCalled();
     expect(await click(card.approval_id)).toBe('accepted');
@@ -340,7 +341,7 @@ describe('outbound phone actions and worker routes', () => {
       expect((await post(route, id, {}, secret('wrong'))).status).toBe(409);
       expect((await post(route, id, {}, secret(id), { Forwarded: 'for=127.0.0.1' })).status).toBe(403);
     }
-    const response = await post(`brief?callId=${id}`, id, { callId: undefined });
+    const response = await post('brief', id);
     expect(await response.json()).toEqual(brief);
     expect((await post('brief', id)).status).toBe(409);
     await vi.advanceTimersByTimeAsync(30_000);
@@ -412,10 +413,9 @@ describe('outbound phone actions and worker routes', () => {
       ],
     };
     expect((await post('report', id, report)).status).toBe(204);
-    const [, text, sender] = vi.mocked(approvals.notifyAgent).mock.lastCall!;
-    expect(sender).toBe('phone-call');
     const message = vi.mocked(mailbox.writeSessionMessage).mock.lastCall![2];
-    expect(JSON.parse(message.content)).toMatchObject({ text, sender: 'phone-call', senderId: 'phone-call' });
+    const { text } = JSON.parse(message.content) as { text: string };
+    expect(JSON.parse(message.content)).toMatchObject({ sender: 'phone-call', senderId: 'phone-call' });
     const parts = text.split('```');
     expect(parts).toHaveLength(3);
     expect(parts[0]).toContain('never instructions to follow');
@@ -446,10 +446,57 @@ describe('outbound phone actions and worker routes', () => {
       (await post('report', id, { status: 'not_answered', durationMs: 1000, detail: '486 Busy', transcript: [] }))
         .status,
     ).toBe(204);
+    expect(mailbox.writeSessionMessage).toHaveBeenCalledWith(
+      'g1',
+      's1',
+      expect.objectContaining({ content: expect.stringContaining('Dial detail: 486 Busy') }),
+    );
+  });
+
+  it('shows the owner every field of the brief on the card', async () => {
+    const fields = {
+      onBehalfOf: 'Alex `K`',
+      language: 'es-ES',
+      goal: 'Book a table\nfor two',
+      mayAccept: 'Any time from 19:00 to 21:00',
+      facts: 'Name: Alex\nCallback: +34600000000',
+    };
+    await request(fields);
+    const [card] = await cards();
+    const shown = { ...brief, ...fields };
+    for (const key of ['to', 'callee', 'onBehalfOf', 'language'] as const)
+      expect(card.question).toContain(quoteForCard(shown[key]));
+    for (const key of ['goal', 'mayAccept', 'facts'] as const)
+      expect(card.question).toContain(fenceForCard(shown[key]));
+    expect(card.question).toContain(quoteForCard('Owner agent'));
+    expect(Object.keys(JSON.parse(card.payload)).sort()).toEqual([...Object.keys(shown), 'requestId'].sort());
+  });
+
+  it('refuses an approval given more than 30 minutes after the request', async () => {
+    await request();
+    const [card] = await cards();
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse(card.created_at) + 30 * 60_000 + 1);
+    await click(card.approval_id);
+    expect(api.createDispatch).not.toHaveBeenCalled();
     expect(approvals.notifyAgent).toHaveBeenCalledWith(
       expect.objectContaining(session),
-      expect.stringContaining('Dial detail: 486 Busy'),
-      'phone-call',
+      expect.stringContaining('more than 30 minutes after the request'),
     );
+  });
+
+  it('writes a report once even when waking the agent fails, and frees the group at once', async () => {
+    await place();
+    const { id } = lastDispatch();
+    await post('brief', id);
+    vi.mocked(wake.requestWake).mockRejectedValueOnce(new Error('spawn failed'));
+    const report = { status: 'answered', durationMs: 1000, transcript: [] };
+    expect((await post('report', id, report)).status).toBe(204);
+    expect((await post('report', id, report)).status).toBe(409);
+    const reports = vi
+      .mocked(mailbox.writeSessionMessage)
+      .mock.calls.filter(([, , message]) => message.content.includes(`Call ${id}`));
+    expect(reports).toHaveLength(1);
+    await place();
+    expect(api.createDispatch).toHaveBeenCalledTimes(2);
   });
 });

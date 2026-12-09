@@ -14,12 +14,14 @@ import { fileURLToPath } from 'node:url';
 
 import { type JobContext, ServerOptions, beta, cli, defineAgent, llm, voice } from '@livekit/agents';
 import * as google from '@livekit/agents-plugin-google';
+import { RoomEvent } from '@livekit/rtc-node';
 import { SipCallError, SipClient } from 'livekit-server-sdk';
 import { z } from 'zod';
 
 import {
   PHONE_ASK_TIMEOUT_MS,
   PHONE_CALLEE_IDENTITY,
+  PHONE_CALL_STATUSES,
   PHONE_MAX_CALL_MS,
   PHONE_NUMBER_PATTERN,
   PHONE_OUTCOMES,
@@ -30,6 +32,8 @@ const DEFAULT_PHONE_MODEL = 'gemini-4-live';
 const DEFAULT_PHONE_VOICE = 'Kore';
 const PHONE_RINGING_TIMEOUT_S = 40;
 const PHONE_SILENT_PICKUP_MS = 4000;
+// The trunk refused the number or our credentials: a retry cannot help, so these are failures, not "no answer".
+const BROKEN_DIAL_CODES = new Set([401, 403, 404, 407, 484]);
 
 /** What the owner's agent writes for one call. Free text, so it covers more than restaurants. */
 export interface PhoneBrief {
@@ -59,7 +63,7 @@ interface PhoneOutcome {
 
 export interface PhoneReport {
   /** `answered`: a conversation took place; `not_answered`: busy, declined or rang out; `failed`: the trunk or the call broke. */
-  status: 'answered' | 'not_answered' | 'failed';
+  status: (typeof PHONE_CALL_STATUSES)[number];
   /** What the agent recorded before the call ended; absent when it never did. */
   outcome?: PhoneOutcome;
   /** On a call that was not answered or failed: the carrier's SIP status, or what broke. */
@@ -169,9 +173,11 @@ export async function runPhoneCall(
       try {
         identity = await deps.dial(ctx.room.name!);
       } catch (err) {
-        const code = err instanceof SipCallError ? err.sipStatusCode : undefined;
-        if (code && ((code >= 400 && code < 500) || (code >= 600 && code < 700))) status = 'not_answered';
-        detail = code && err instanceof SipCallError ? `${code} ${err.sipStatus ?? ''}`.trim() : (err as Error).message;
+        const sip = err instanceof SipCallError ? err : undefined;
+        const code = sip?.sipStatusCode;
+        if (code && !BROKEN_DIAL_CODES.has(code) && ((code >= 400 && code < 500) || (code >= 600 && code < 700)))
+          status = 'not_answered';
+        detail = sip && code ? `${code} ${sip.sipStatus ?? ''}`.trim() : (err as Error).message;
         log.warn('phone call: not connected', { code });
         return;
       }
@@ -184,6 +190,10 @@ export async function runPhoneCall(
 
     const callee = await ctx.waitForParticipant(identity);
     if (finishing) return;
+    // agents-js closes the session only for some disconnect reasons; a dropped SIP leg must end the call too.
+    ctx.room.on(RoomEvent.ParticipantDisconnected, (participant) => {
+      if (participant.identity === callee.identity) void finish();
+    });
     const askAssistant = llm.tool({
       name: 'ask_assistant',
       description:
@@ -261,14 +271,21 @@ export async function runPhoneCall(
       }),
       room: ctx.room,
       inputOptions: { participantIdentity: callee.identity },
+      // The default follows the job and, on LiveKit Cloud, uploads the call and reads keys from process.env.
+      record: false,
     });
     if (finishing) return;
     silentPickup = setTimeout(() => {
-      if (someoneSpoke) return;
-      session.generateReply({
-        instructions:
-          'The call was answered but nobody has spoken. Say hello and introduce yourself as your instructions say.',
-      });
+      if (someoneSpoke || finishing) return;
+      try {
+        session.generateReply({
+          instructions:
+            'The call was answered but nobody has spoken. Say hello and introduce yourself as your instructions say.',
+        });
+      } catch (err) {
+        // A session already closing throws here, inside a timer, where it would kill the job before its report.
+        log.warn('phone call: could not greet a silent pickup', { err });
+      }
     }, PHONE_SILENT_PICKUP_MS);
     await closed;
   } catch (err) {
@@ -290,7 +307,7 @@ export function sipDial(
       throw new Error('Use an E.164 number with 8 to 15 digits');
     const trunk = env.VOICE_MODE_PHONE_TRUNK_ID;
     if (!trunk) throw new Error('VOICE_MODE_PHONE_TRUNK_ID is not set');
-    const host = (env.LIVEKIT_URL ?? '').replace(/^ws/, 'http');
+    const host = (env.LIVEKIT_WORKER_URL || env.LIVEKIT_URL || '').replace(/^ws/, 'http');
     await new SipClient(host, env.LIVEKIT_API_KEY, env.LIVEKIT_API_SECRET).createSipParticipant(
       trunk,
       brief.to,
