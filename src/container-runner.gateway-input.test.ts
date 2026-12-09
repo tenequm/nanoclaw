@@ -138,7 +138,7 @@ describe('mailbox proxy bypass on spawn', () => {
       registerAgentMailbox(composed);
     }
     // objectContaining: the claude provider also contributes the operator's
-    // CLAUDE_CODE_AUTO_COMPACT_WINDOW, which agent shells set.
+    // CLAUDE_CODE_AUTO_COMPACT_WINDOW from the shell (agent shells set it) or .env.
     expect(prepare.mock.calls[0]?.[0].containers[0].contributedEnv).toEqual(
       expect.objectContaining({
         HTTPS_PROXY: 'http://remote-gateway:15001',
