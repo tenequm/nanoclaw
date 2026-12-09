@@ -125,6 +125,13 @@ describe('phone_status', () => {
     expect(await statusText()).toBe('Twilio balance: not granted through the gateway.\nNo recent calls.');
   });
 
+  it('labels a malformed response as unexpected rather than unavailable', async () => {
+    fetchSpy
+      .mockResolvedValueOnce(new Response('<html>proxy error</html>'))
+      .mockResolvedValueOnce(Response.json({ calls: [{ ...call, status: null }] }));
+    expect(await statusText()).toBe('Twilio balance: unexpected response.\nRecent calls: unexpected response.');
+  });
+
   it('keeps the balance when the calls request times out', async () => {
     const timeout = spyOn(AbortSignal, 'timeout').mockImplementation(() =>
       AbortSignal.abort(new DOMException('Timed out', 'TimeoutError')),

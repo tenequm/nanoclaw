@@ -105,8 +105,9 @@ async function readTwilio(url: string, label: string, format: (body: unknown) =>
     if (response.status === 401 || response.status === 403) return `${label}: not granted through the gateway.`;
     if (!response.ok) return `${label}: HTTP ${response.status}.`;
     return format(await response.json());
-  } catch {
-    return `${label}: ${signal.aborted ? 'timed out' : 'unavailable'}.`;
+  } catch (err) {
+    if (signal.aborted) return `${label}: timed out.`;
+    return `${label}: ${err instanceof SyntaxError || err instanceof z.ZodError ? 'unexpected response' : 'unavailable'}.`;
   }
 }
 
