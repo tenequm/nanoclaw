@@ -30,8 +30,8 @@ Write the full prompt in `instructions`. Keep it short (1,500 characters maximum
 
 Adapt or replace these default steps to fit the call.
 
-1. When they answer, greet them, say you are an AI assistant calling for the owner by name, and ask for what you need.
-2. If they offer anything else, don't decline it. Say you'll check and call `ask_assistant` to ask Dan mid-call. Do the same when they ask something you can't answer from the prompt.
+1. When they answer, greet them, introduce yourself and ask for what you need.
+2. If they offer anything else, don't decline it. Say you'll check and call `ask_assistant`. Do the same when they ask something you can't answer from the prompt.
 3. When they have confirmed everything, including the name, say goodbye, call `record_outcome`, then `end_call`.
 
 If an answering machine or phone menu picks up, call `record_outcome` with `no_human`, then `end_call`.

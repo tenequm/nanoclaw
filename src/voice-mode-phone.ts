@@ -256,7 +256,7 @@ export async function runPhoneCall(
         status: z
           .enum(PHONE_OUTCOMES)
           .describe(
-            'achieved: the goal was agreed and confirmed; declined: they said no; callback: the owner has to follow up; no_human: a machine answered; other: anything else.',
+            'achieved: the task was agreed and confirmed; declined: they said no; callback: the owner has to follow up; no_human: a machine answered; other: anything else.',
           ),
         summary: z.string().describe('What was agreed or why not, in English.'),
         confirmed: z.string().optional().describe('What the person confirmed: date, time, party size, name.'),
