@@ -51,9 +51,7 @@ import { createSlackMentionRewriter, slackRawTextExtractor } from './slack-raw-t
  *   grants stay explicit (`ncl members add`). A deliberate, reviewed default
  *   change for Slack DM rows auto-created after this lands.
  */
-export const SLACK_TYPING_STATUS = 'is thinking...';
-
-const SLACK_DEFAULTS: ChannelDefaults = {
+export const SLACK_DEFAULTS: ChannelDefaults = {
   dm: {
     engageMode: 'pattern',
     engagePattern: '.',
@@ -75,6 +73,8 @@ const SLACK_DEFAULTS: ChannelDefaults = {
   },
   mentions: 'platform',
 };
+
+export const SLACK_TYPING_STATUS = 'is thinking...';
 
 /**
  * Slack caps markdown at 12,000 characters and the adapter doesn't split, so
