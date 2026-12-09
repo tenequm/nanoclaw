@@ -158,16 +158,21 @@ function composeWithFolder(folder: string) {
 }
 
 describe('composeSessionSpec', () => {
-  it('passes the configured Twilio account SID to the agent only when set', () => {
+  it('passes the configured Twilio account SID only to agent groups allowed to call', () => {
     const sid = 'AC' + '1'.repeat(32);
     const setting = vi.spyOn(hostConfig, 'PHONE_TWILIO_ACCOUNT_SID', 'get');
     try {
       setting.mockReturnValue(sid);
+      vi.stubEnv('PHONE_CALL_AGENT_GROUPS', `other,${agentGroup.id}`);
       expect(compose().containers[0].env.PHONE_TWILIO_ACCOUNT_SID).toBe(sid);
+      vi.stubEnv('PHONE_CALL_AGENT_GROUPS', 'other');
+      expect(compose().containers[0].env).not.toHaveProperty('PHONE_TWILIO_ACCOUNT_SID');
+      vi.stubEnv('PHONE_CALL_AGENT_GROUPS', agentGroup.id);
       setting.mockReturnValue('');
       expect(compose().containers[0].env).not.toHaveProperty('PHONE_TWILIO_ACCOUNT_SID');
     } finally {
       setting.mockRestore();
+      vi.unstubAllEnvs();
     }
   });
 

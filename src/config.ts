@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 
 import { EFFORT_LEVELS } from './commands/types.js';
-import { readEnvFile } from './env.js';
+import { envList, readEnvFile } from './env.js';
 import { getContainerImageBase, getDefaultContainerImage, getInstallSlug } from './install-slug.js';
 import { isValidTimezone } from './timezone.js';
 
@@ -78,7 +78,12 @@ export const FAST_MODE = ['1', 'true'].includes(
 export const ASSISTANT_HAS_OWN_NUMBER =
   (process.env.ASSISTANT_HAS_OWN_NUMBER || envConfig.ASSISTANT_HAS_OWN_NUMBER) === 'true';
 
-export const PHONE_TWILIO_ACCOUNT_SID = process.env.PHONE_TWILIO_ACCOUNT_SID ?? envConfig.PHONE_TWILIO_ACCOUNT_SID;
+export const PHONE_TWILIO_ACCOUNT_SID =
+  process.env.PHONE_TWILIO_ACCOUNT_SID || envConfig.PHONE_TWILIO_ACCOUNT_SID || '';
+
+export function mayPlaceCalls(agentGroupId: string): boolean {
+  return envList('PHONE_CALL_AGENT_GROUPS').includes(agentGroupId);
+}
 
 // Absolute paths needed for container mounts
 const PROJECT_ROOT = process.cwd();

@@ -63,3 +63,11 @@ function parseEnvFile(file: string, wanted: Set<string>): Record<string, string>
 export function envValue(key: string, projectRoot?: string): string | undefined {
   return readEnvFile([key], projectRoot)[key];
 }
+
+/** A comma-separated setting (service env, else `.env`) as its trimmed, non-empty entries. */
+export function envList(key: string): string[] {
+  return (process.env[key] ?? envValue(key) ?? '')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
