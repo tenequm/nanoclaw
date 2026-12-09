@@ -236,7 +236,8 @@ jobs:
         run: pnpm exec tsx scripts/test-registry-skills.ts --combined-channels
 
   old-channel-refresh:
-    # A fork's core carries its own installed channel files, so merging it into a stock host conflicts by construction.
+    # A fork's core carries its own installed channel files, so merging it
+    # into a stock host conflicts by construction.
     if: github.repository == 'nanocoai/nanoclaw'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
