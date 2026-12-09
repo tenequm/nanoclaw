@@ -140,7 +140,7 @@ export function fileMetadata(data: Buffer, name: string, recording = false) {
     height = data.readUInt16LE(8);
   } else if (data.length >= 3 && data[0] === 255 && data[1] === 216 && data[2] === 255) {
     mimeType = 'image/jpeg';
-    for (let i = 2; i + 4 <= data.length; ) {
+    for (let i = 2; i + 4 <= data.length;) {
       if (data[i++] !== 255) break;
       while (data[i] === 255) i++;
       const marker = data[i++];

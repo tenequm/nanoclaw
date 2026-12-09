@@ -29,11 +29,9 @@ import { HttpServedAgentMailbox } from './mailbox/http/index.js';
 import { registerAgentMailbox, resetAgentMailboxForTesting } from './mailbox/index.js';
 import type { Session } from './types.js';
 
-const ensure = vi.fn(
-  async (_input: GatewaySessionInput): Promise<{ contribution: GatewayContribution }> => ({
-    contribution: { networkAccess: { endpoint: 'localhost', target: { kind: 'host' } } },
-  }),
-);
+const ensure = vi.fn(async (_input: GatewaySessionInput): Promise<{ contribution: GatewayContribution }> => ({
+  contribution: { networkAccess: { endpoint: 'localhost', target: { kind: 'host' } } },
+}));
 
 function session(agentProvider: string | null): Session {
   const now = new Date().toISOString();

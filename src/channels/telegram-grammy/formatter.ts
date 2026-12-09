@@ -749,7 +749,7 @@ function splitAt(fs: FormattedString, limit: number): FormattedString[] {
   const raw = fs.rawText;
   if (raw.length <= limit) return [fs];
   const out: FormattedString[] = [];
-  for (let cursor = 0; cursor < raw.length; ) {
+  for (let cursor = 0; cursor < raw.length;) {
     const end = chunkEnd(raw, cursor, limit);
     out.push(fs.slice(cursor, end));
     cursor = skipBreak(raw, end);

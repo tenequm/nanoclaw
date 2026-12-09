@@ -10,6 +10,7 @@ import { enforceStartupBackoff, resetCircuitBreaker } from './circuit-breaker.js
 import {
   abortGatewaySessionObservers,
   adoptRunningSessions,
+  refreshStaleGroupImages,
   resumeGatewaySessionAdmission,
   stopGatewaySessionsForUnavailability,
 } from './container-runner.js';
@@ -31,21 +32,9 @@ import { enforceUpgradeTripwire } from './upgrade-state.js';
 // circular import cycle: src/index.ts imports src/modules/index.js for side
 // effects, and the modules call registerResponseHandler at top level — which
 // would hit a TDZ error if the array lived here.
-import { getResponseHandlers, type ResponsePayload } from './response-registry.js';
+import { dispatchResponse } from './response-registry.js';
 
 const hostAbortController = new AbortController();
-
-async function dispatchResponse(payload: ResponsePayload): Promise<void> {
-  for (const handler of getResponseHandlers()) {
-    try {
-      const claimed = await handler(payload);
-      if (claimed) return;
-    } catch (err) {
-      log.error('Response handler threw', { questionId: payload.questionId, err });
-    }
-  }
-  log.warn('Unclaimed response', { questionId: payload.questionId, value: payload.value });
-}
 
 // Channel barrel — each enabled channel self-registers on import.
 // Channel skills uncomment lines in channels/index.ts to enable them.
@@ -162,22 +151,18 @@ async function main(): Promise<void> {
       onAction(questionId, selectedOption, userId, address) {
         // Gated like inbound: a click replayed at startup must not wake a session
         // before adoption, nor reach an approval before the coordinator's handler.
-        inboundReady
-          .then(() =>
-            dispatchResponse({
-              questionId,
-              value: selectedOption,
-              userId,
-              channelType: adapter.channelType,
-              instance: address?.instance ?? adapter.instance ?? adapter.channelType,
-              messageId: address?.messageId,
-              platformId: address?.platformId ?? '',
-              threadId: address?.threadId ?? null,
-            }),
-          )
-          .catch((err) => {
-            log.error('Failed to handle question response', { questionId, err });
-          });
+        return inboundReady.then(() =>
+          dispatchResponse({
+            questionId,
+            value: selectedOption,
+            userId,
+            channelType: adapter.channelType,
+            instance: address?.instance ?? adapter.instance ?? adapter.channelType,
+            messageId: address?.messageId,
+            platformId: address?.platformId ?? '',
+            threadId: address?.threadId ?? null,
+          }),
+        );
       },
     };
   });
@@ -220,6 +205,10 @@ async function main(): Promise<void> {
   await startCliServer();
 
   log.info('NanoClaw running');
+
+  // In the background, one group at a time: after an update the agent image is
+  // new but groups with extra packages still run images built on the old one.
+  void refreshStaleGroupImages();
 }
 
 /** Graceful shutdown. */

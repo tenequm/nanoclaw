@@ -133,7 +133,7 @@ import { inboundDbPath, outboundDbPath } from '../../mailbox/sqlite/paths.js';
 import { ensureSchema, openInboundDb, openOutboundDbRw } from '../../mailbox/sqlite/session-db.js';
 import { sessionDir, sessionsBaseDir } from '../../session-manager.js';
 import { findSessionForAgent } from '../../db/sessions.js';
-vi.mock('../../modules/interactive/index.js', () => ({ handleInteractiveResponse: async () => true }));
+vi.mock('../../modules/interactive/index.js', () => ({ handleInteractiveResponse: async () => 'accepted' }));
 const hostWritten = vi.hoisted(() => new Set<string>());
 const mailbox = vi.hoisted(() => ({ containerState: null as ContainerRecord | null }));
 vi.mock('../../session-manager.js', async (original) => ({

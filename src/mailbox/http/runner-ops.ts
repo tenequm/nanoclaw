@@ -297,8 +297,7 @@ function snapshot(session: RunnerSession, cursor: SnapshotCursor | null): Runner
 
   const routingRow = tableExists(inbound, 'session_routing')
     ? (inbound.prepare('SELECT channel_type, platform_id, thread_id FROM session_routing WHERE id = 1').get() as
-        | Row
-        | undefined)
+        Row | undefined)
     : undefined;
   const noRouting: SessionRoutingRecord = { channelType: null, platformId: null, threadId: null };
 
@@ -376,8 +375,7 @@ function writeMessageOut(session: RunnerSession, draft: unknown): number {
   // A client retry after a lost response replays the same id: answer with the
   // committed row instead of failing on the primary key.
   const existing = outbound.prepare('SELECT seq, kind, content FROM messages_out WHERE id = ?').get(message.id) as
-    | { seq: number; kind: string; content: string }
-    | undefined;
+    { seq: number; kind: string; content: string } | undefined;
   if (existing) {
     if (existing.kind === message.kind && existing.content === message.content) return existing.seq;
     throw new MailboxRequestError(`messages_out already holds a different row with id ${message.id}`);

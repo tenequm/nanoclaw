@@ -27,7 +27,7 @@ import { resolveQuestionRender } from '../question-render-registry.js';
 // Registers the Telegram prose of the agents' project documents.
 import './agent-docs.js';
 import { materializeAll } from './attachments.js';
-import { composeSelectedCard, parseCallbackData } from './ask-question.js';
+import { parseCallbackData, resolvedCardBody } from './ask-question.js';
 import { renderFS } from './formatter.js';
 import {
   callbackCardAddress,
@@ -178,32 +178,45 @@ class TelegramGrammyAdapter implements ChannelAdapter {
           }).pipe(Effect.catchCause(() => Effect.succeed(undefined)));
           const user = ctx.from;
           const cbMsg = ctx.callbackQuery?.message;
-          onAction(
-            parsed.questionId,
-            parsed.value,
-            user ? String(user.id) : '',
-            cbMsg ? callbackCardAddress(cbMsg) : undefined,
+          // Handed to the host now so a chat's clicks reach it in order. Its decision
+          // is awaited off this chat's queue, which one slow decision must not hold.
+          const decided = Promise.resolve(
+            onAction(
+              parsed.questionId,
+              parsed.value,
+              user ? String(user.id) : '',
+              cbMsg ? callbackCardAddress(cbMsg) : undefined,
+            ),
+          ).then(
+            (outcome) => outcome ?? undefined,
+            (err: unknown) => {
+              log.error('Failed to handle question response', { questionId: parsed.questionId, err });
+              return undefined;
+            },
           );
           // A deferred card (gateway approval) is finalized by core once it has
           // authorized the click; editing here would show a decision core may refuse.
-          if (render?.deferResolution) return;
+          if (render?.deferResolution || !cbMsg) return;
 
-          // Reflect the choice on the card: rewrite the body to the selected
-          // state and drop the keyboard, so the approver can see the tap
-          // registered. Best-effort — the action above already dispatched.
-          if (!cbMsg) return;
+          // Show only what the host did: rewrite the body to the selected state and
+          // drop the keyboard once the click is accepted, so a refused one keeps its buttons.
           const actorName = user?.first_name ?? user?.username ?? '';
           const currentText = 'text' in cbMsg && typeof cbMsg.text === 'string' ? cbMsg.text : '';
-          const body = composeSelectedCard(render, parsed.value, currentText, actorName);
-          const fs = renderFS(body);
-          yield* Effect.tryPromise({
-            try: () => ctx.api.editMessageText(cbMsg.chat.id, cbMsg.message_id, fs.text, { entities: fs.entities }),
-            catch: (err) => err,
-          }).pipe(
-            Effect.catchCause((cause) =>
-              Effect.logWarning('telegram-grammy: failed to update card after action', { cause }),
-            ),
-          );
+          const showOutcome = Effect.gen(function* () {
+            const outcome = yield* Effect.promise(() => decided);
+            const body = resolvedCardBody(outcome, render, parsed.value, currentText, actorName);
+            if (body === null) return;
+            const fs = renderFS(body);
+            yield* Effect.tryPromise({
+              try: () => ctx.api.editMessageText(cbMsg.chat.id, cbMsg.message_id, fs.text, { entities: fs.entities }),
+              catch: (err) => err,
+            }).pipe(
+              Effect.catchCause((cause) =>
+                Effect.logWarning('telegram-grammy: failed to update card after action', { cause }),
+              ),
+            );
+          });
+          yield* Effect.forkDetach(showOutcome);
         });
 
         bot.on('message', (ctx) => {

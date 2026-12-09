@@ -13,6 +13,7 @@ import {
   buildAskQuestionKeyboard,
   composeSelectedCard,
   encodeCallbackData,
+  resolvedCardBody,
   parseCallbackData,
 } from './ask-question.js';
 
@@ -98,5 +99,33 @@ describe('composeSelectedCard', () => {
     expect(composeSelectedCard(undefined, 'approve', 'Original question body', 'Alex')).toBe(
       'Original question body\n\napprove · Alex',
     );
+  });
+});
+
+describe('resolvedCardBody', () => {
+  const render = {
+    title: 'Self-modification request',
+    options: [{ label: 'Approve', selectedLabel: 'Approved', value: 'approve' }] satisfies NormalizedOption[],
+  };
+
+  it('shows the choice only for an accepted click', () => {
+    expect(resolvedCardBody('accepted', render, 'approve', '', 'Alex')).toBe(
+      'Self-modification request\n\nApproved · Alex',
+    );
+  });
+
+  it('says a closed request is gone, without an actor', () => {
+    expect(resolvedCardBody('closed', render, 'approve', '', 'Alex')).toBe(
+      'Self-modification request\n\nNo longer available',
+    );
+    expect(resolvedCardBody('closed', undefined, 'approve', 'Original question', 'Alex')).toBe(
+      'Original question\n\nNo longer available',
+    );
+  });
+
+  it('leaves the card as it is for a refused, ignored or failed click', () => {
+    expect(resolvedCardBody('refused', render, 'approve', '', 'Alex')).toBeNull();
+    expect(resolvedCardBody('ignored', render, 'approve', '', 'Alex')).toBeNull();
+    expect(resolvedCardBody(undefined, render, 'approve', '', 'Alex')).toBeNull();
   });
 });

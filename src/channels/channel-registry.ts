@@ -108,6 +108,7 @@ export function createChannelDeliveryAdapter(): ChannelDeliveryAdapter {
       instance?: string,
       inReplyTo?: string,
       sourceId?: string,
+      deliveryId?: string,
     ): Promise<string | undefined> {
       const adapter = getChannelAdapterExact(instance ?? channelType);
       if (!adapter) {
@@ -118,6 +119,7 @@ export function createChannelDeliveryAdapter(): ChannelDeliveryAdapter {
         sourceId,
         content: JSON.parse(content),
         files,
+        deliveryId,
         ...(inReplyTo ? { inReplyTo } : {}),
       });
     },

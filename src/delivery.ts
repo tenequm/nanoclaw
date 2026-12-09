@@ -175,6 +175,8 @@ export interface ChannelDeliveryAdapter {
     instance?: string,
     inReplyTo?: string,
     sourceId?: string,
+    /** Session and outbound row id, unique host-wide and the same on every retry: lets a split reply resume. */
+    deliveryId?: string,
   ): Promise<string | undefined>;
   clearTyping?(channelType: string, platformId: string, threadId: string | null, instance?: string): Promise<void>;
   addReaction?(
@@ -458,6 +460,7 @@ async function completeDelivery(
           platform_id: msg.platformId,
           channel_type: msg.channelType,
           content: msg.content,
+          platform_message_id: platformMsgId,
         },
         session,
         agentGroup,
@@ -735,6 +738,7 @@ async function deliverMessage(
         channel_type: msg.channelType,
         thread_id: msg.threadId,
         title,
+        question: typeof content.question === 'string' ? content.question : '',
         options: normalizeOptions(rawOptions as never),
         created_at: new Date().toISOString(),
       });
@@ -764,6 +768,8 @@ async function deliverMessage(
     content.type === 'ask_question'
       ? JSON.stringify({ ...content, fromAgent: true })
       : withPlatformMessageId(content, msg.content, session.agent_group_id);
+  // A row id is unique only within its session's mailbox; the session id makes it unique host-wide.
+  const deliveryId = `${session.id}:${msg.id}`;
   const platformMsgId = await deliveryAdapter.deliver(
     msg.channelType,
     msg.platformId,
@@ -785,6 +791,7 @@ async function deliverMessage(
     deliverInstance,
     msg.inReplyTo ? platformMessageId(msg.inReplyTo, session.agent_group_id) : undefined,
     msg.id,
+    deliveryId,
   );
   log.info('Message delivered', {
     id: msg.id,
@@ -903,8 +910,7 @@ export function registerPostDeliveryHook(hook: PostDeliveryHook): void {
 export type DeliveryActionHandler = (content: Record<string, unknown>, session: Session) => Promise<void>;
 
 type DeliveryEntry =
-  | { guard: Unguarded; handler: DeliveryActionHandler }
-  | { guard: DeliveryGuardSpec; handler: GuardedDeliveryHandler };
+  { guard: Unguarded; handler: DeliveryActionHandler } | { guard: DeliveryGuardSpec; handler: GuardedDeliveryHandler };
 
 const deliveryActions = new Map<string, DeliveryEntry>();
 

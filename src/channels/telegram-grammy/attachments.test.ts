@@ -29,7 +29,7 @@ vi.mock('../../config.js', async (importOriginal) => ({
   DATA_DIR,
 }));
 
-import { materializeAll, remapTrustedLocalPath } from './attachments.js';
+import { DOWNLOAD_TIMEOUT_MS, materializeAll, remapTrustedLocalPath } from './attachments.js';
 import {
   CLOUD_MAX_BYTES,
   CONTAINER_LOCAL_ROOT,
@@ -173,6 +173,35 @@ describe('materializeAll: failure-reason surfacing', () => {
     expect(att.localPath).toBeUndefined();
     expect(att.error).toMatch(/^download failed:/);
     expect(att.error).toContain('Bad Gateway');
+  });
+
+  it('gives up on a download that stalls, so the message is still written', async () => {
+    // Only timers: the staging mkdir before the download is real I/O.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const att = makeDoc('stalled.pdf', 'file_stalled');
+      const layers = buildTestLayers({
+        getFile: async () =>
+          makeHydratedFile({
+            file_id: 'file_stalled',
+            file_path: 'documents/x.pdf',
+            download: () => new Promise(() => {}),
+          }),
+      });
+
+      let settled = false;
+      const done = Effect.runPromise(Effect.provide(materializeAll([att]), layers)).finally(() => (settled = true));
+      while (!settled) {
+        await new Promise((resolve) => setImmediate(resolve));
+        await vi.advanceTimersByTimeAsync(DOWNLOAD_TIMEOUT_MS);
+      }
+      await done;
+
+      expect(att.localPath).toBeUndefined();
+      expect(att.error).toMatch(/^download failed:.*timed out/);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('reports correct cap when self-hosted limit is configured', async () => {

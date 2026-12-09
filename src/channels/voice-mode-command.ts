@@ -113,9 +113,7 @@ export type VoiceTargetResult =
 
 /** What /voice did in a chat: nothing to say (unknown sender), a refusal, or one result per agent. */
 export type VoiceCommandOutcome =
-  | { kind: 'drop' }
-  | { kind: 'refused' }
-  | { kind: 'done'; results: VoiceTargetResult[] };
+  { kind: 'drop' } | { kind: 'refused' } | { kind: 'done'; results: VoiceTargetResult[] };
 
 export const appVoiceErrorMessages: Record<string, string> = {
   bad_signature: 'The request signature is not valid.',

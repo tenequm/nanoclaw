@@ -74,7 +74,7 @@ beforeEach(async () => {
     claimFiles: async (_db, c) => (c.fileIds.length ? { ok: false, fileId: c.fileIds[0] } : { ok: true, files: [] }),
     callAvailability: async () => ({ canCall: true, callRefusal: null }),
   });
-  mocks.response.mockReset().mockResolvedValue(true);
+  mocks.response.mockReset().mockResolvedValue('accepted');
   mocks.hostWritten.clear();
 });
 afterEach(async () => {

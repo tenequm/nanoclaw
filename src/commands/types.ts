@@ -309,9 +309,7 @@ export interface TargetAgent {
  * - `none`: no wired agent for the chat.
  */
 export type TargetResolution =
-  | { kind: 'single'; agent: TargetAgent }
-  | { kind: 'multiple'; agents: readonly TargetAgent[] }
-  | { kind: 'none' };
+  { kind: 'single'; agent: TargetAgent } | { kind: 'multiple'; agents: readonly TargetAgent[] } | { kind: 'none' };
 
 // --- Model input resolution (pure) ---
 

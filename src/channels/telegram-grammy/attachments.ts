@@ -35,6 +35,9 @@ import { AttachmentFetchFailed, AttachmentTooLarge, LocalFileUntrusted } from '.
 import type { InboundAttachment } from './inbound.js';
 import { AdapterConfigService, BotService, CONTAINER_LOCAL_ROOT, TranscriptionService } from './services.js';
 
+/** Generous even for a self-hosted Bot API's large files: a download still running then has stalled. */
+export const DOWNLOAD_TIMEOUT_MS = 300_000;
+
 /**
  * Translate a server-returned absolute `file_path` (in `--local` mode)
  * to the host-side path nanoclaw can read. The bot-api server in the
@@ -139,7 +142,20 @@ export const materialize = Effect.fn('telegram-grammy.materialize')(function* (a
     try: () => file.download(destPath),
     catch: (cause) =>
       cause instanceof LocalFileUntrusted ? cause : new AttachmentFetchFailed({ fileId: att.fileId, cause }),
-  });
+  }).pipe(
+    // The plugin's download has no timeout of its own, and a stalled one would hold the
+    // session's write turn, and every later message in that session, behind it.
+    Effect.timeoutOrElse({
+      duration: DOWNLOAD_TIMEOUT_MS,
+      orElse: () =>
+        Effect.fail(
+          new AttachmentFetchFailed({
+            fileId: att.fileId,
+            cause: new Error(`timed out after ${DOWNLOAD_TIMEOUT_MS} ms`),
+          }),
+        ),
+    }),
+  );
 
   // Photos, voice notes and video notes carry no name of their own; show the
   // saved file's. A sticker's emoji label or a document's original name stays.

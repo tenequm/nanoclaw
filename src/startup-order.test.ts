@@ -26,6 +26,7 @@ vi.mock('./container-runner.js', () => ({
     state.adopted = true;
   },
   abortGatewaySessionObservers: vi.fn(),
+  refreshStaleGroupImages: vi.fn(async () => {}),
   resumeGatewaySessionAdmission: vi.fn(),
   stopGatewaySessionsForUnavailability: vi.fn(),
 }));
@@ -62,7 +63,7 @@ vi.mock('./host-lifecycle.js', () => ({
   onHostShutdown: vi.fn(),
 }));
 vi.mock('./router.js', () => ({ routeInbound: state.routeInbound }));
-vi.mock('./response-registry.js', () => ({ getResponseHandlers: () => [state.respond] }));
+vi.mock('./response-registry.js', () => ({ dispatchResponse: state.respond }));
 vi.mock('./channels/index.js', () => ({}));
 vi.mock('./modules/index.js', () => ({}));
 vi.mock('./cli/commands/index.js', () => ({}));
@@ -84,7 +85,7 @@ it('finishes adoption before a channel can route its first inbound message or bu
   });
   state.respond.mockImplementation(async () => {
     state.adoptedAtResponse.push(state.adopted);
-    return true;
+    return 'accepted';
   });
   state.startChannels.mockImplementation(async (setup) => {
     const channel = setup({ channelType: 'fixture' });

@@ -26,10 +26,10 @@
  * row and route a question_response INTO the container, which would confuse a
  * container that never asked. It no longer can: the interactive handler skips
  * every 'hcmd-' questionId (see src/modules/interactive/index.ts), so those
- * rows are ours regardless of handler registration order. The up-front pending
- * row delete below is therefore NOT what makes ordering safe (an interactive
- * handler that ran first would still find the row present) - the namespace skip
- * is. The delete only guards against a duplicate tap double-applying.
+ * rows are ours regardless of handler registration order. The pending row
+ * delete below is therefore NOT what makes ordering safe - the namespace skip
+ * is. The delete claims an admin's tap, so a duplicate tap cannot double-apply;
+ * a non-admin's tap deletes nothing, so the card stays answerable by an admin.
  *
  * ---
  * Typography rule for this module: ASCII only in user-facing strings and
@@ -42,7 +42,7 @@ import { getDb, hasTable } from '../db/connection.js';
 import { deletePendingQuestion, getPendingQuestion, getSession } from '../db/sessions.js';
 import { log } from '../log.js';
 import { hasAdminPrivilege } from '../modules/permissions/db/user-roles.js';
-import { registerResponseHandler, type ResponsePayload } from '../response-registry.js';
+import { registerResponseHandler, type ResponseOutcome, type ResponsePayload } from '../response-registry.js';
 import { resolveSession, writeOutboundDirect } from '../session-manager.js';
 import type { MessagingGroup, MessagingGroupAgent, Session } from '../types.js';
 import {
@@ -485,21 +485,18 @@ function namespacedUserId(payload: ResponsePayload): string | null {
  * such id is a model-picker choice today. Re-checks admin for the pressing
  * user (NOT the original requester) and applies the model change.
  */
-async function handleHostCommandResponse(payload: ResponsePayload): Promise<boolean> {
+async function handleHostCommandResponse(payload: ResponsePayload): Promise<ResponseOutcome | false> {
   if (!payload.questionId.startsWith('hcmd-')) return false;
-  if (!(await hasTable(getDb(), 'pending_questions'))) return true; // ours, but nowhere to land
+  if (!(await hasTable(getDb(), 'pending_questions'))) return 'closed'; // ours, but nowhere to land
 
   const pq = await getPendingQuestion(payload.questionId);
-  if (!pq) return true; // already resolved, expired, or a duplicate tap
+  if (!pq) return 'ignored'; // already resolved, expired, or a duplicate tap
 
   const session = await getSession(pq.session_id);
-  // Delete up front: a duplicate tap must not double-apply, and no other
-  // handler (e.g. the interactive module) should ever route this row.
-  await deletePendingQuestion(payload.questionId);
-
   if (!session) {
     log.warn('Host-command card lost its session', { questionId: payload.questionId, sessionId: pq.session_id });
-    return true;
+    await deletePendingQuestion(payload.questionId);
+    return 'closed';
   }
 
   const reply = (text: string): Promise<void> =>
@@ -516,12 +513,15 @@ async function handleHostCommandResponse(payload: ResponsePayload): Promise<bool
   if (!actor || !(await hasAdminPrivilege(actor, agentGroupId))) {
     log.warn('Non-admin tapped a host-command card', { questionId: payload.questionId, userId: payload.userId });
     await reply('Permission denied: switching models requires admin access.');
-    return true;
+    return 'refused'; // the card keeps its buttons for an admin
   }
 
+  // Deleting the row claims the tap: of two admin taps, only one applies.
+  if (!(await deletePendingQuestion(payload.questionId))) return 'ignored';
   const res = await setModel(agentGroupId, payload.value, actor);
   await reply(res.ok ? modelChangeConfirmation(res.view, MD_FMT) : failureMessage(res));
-  return true;
+  // A failed switch must not show the pick as made; the reply says why.
+  return res.ok ? 'accepted' : 'closed';
 }
 
 registerResponseHandler(handleHostCommandResponse);
