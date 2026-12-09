@@ -131,8 +131,8 @@ export function phoneInstructions(brief: PhoneBrief, now = new Date()): string {
     `Facts you may give when asked: ${brief.facts ?? 'none'}`,
     '',
     `1. When they answer, greet them, say you are an AI assistant calling for ${brief.onBehalfOf}, and ask for what you need.`,
-    "2. If they ask something you can't answer from the above, say you'll check and call ask_assistant.",
-    "3. When it's settled, say goodbye, call record_outcome, then end_call.",
+    "2. If they offer something outside what you may agree to, or ask something you can't answer from the above, say you'll check and call ask_assistant.",
+    '3. When they have confirmed everything, including the name, say goodbye, call record_outcome, then end_call.',
     '',
     'Never pay or agree to a deposit, card guarantee or fee. If an answering machine or phone menu picks up, call record_outcome with no_human, then end_call.',
   ].join('\n');
