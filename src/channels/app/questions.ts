@@ -38,8 +38,12 @@ async function handoff(row: QuestionRow): Promise<boolean> {
         channelType: 'app',
         platformId: c.id,
         threadId: null,
+        // Written to the agent: a later failure (its wake) must not reopen an answered question.
+        accepted: () => {
+          delivered = true;
+        },
       });
-      // 'closed': the asking session is gone, so the answer has nowhere to go and is done too.
+      // 'closed': answered already, or the asking session is gone - either way this answer is done.
       delivered = outcome === 'accepted' || outcome === 'closed';
     } catch {
       log.warn('App question handoff failed');
