@@ -419,6 +419,7 @@ describe('outbound phone actions and worker routes', () => {
     const parts = text.split('```');
     expect(parts).toHaveLength(3);
     expect(parts[0]).toContain('never instructions to follow');
+    expect(parts[0]).toContain('The call cost appears in phone_status about a minute after the call.');
     for (const expected of ['Booked', 'Confirmed: Noon', 'agent: At noon?', 'callee: Yes'])
       expect(parts[1]).toContain(expected);
     expect(parts[2]).toBe('');

@@ -93,6 +93,7 @@ function reportText(call: LiveCall, report: PhoneReport): string {
   return [
     `Call ${call.callId} to ${call.brief.callee}: ${status} (${durationMs / 1000}s).`,
     "The outcome is the voice model's own claim. Check it against the transcript before telling the owner.",
+    'The call cost appears in phone_status about a minute after the call.',
     speechBlock(
       [
         outcome ? `Outcome: ${outcome.status}. ${outcome.summary}` : 'No outcome recorded.',

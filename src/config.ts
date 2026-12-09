@@ -16,6 +16,7 @@ const envConfig = readEnvFile([
   'NANOCLAW_DEFAULT_MODEL',
   'NANOCLAW_DEFAULT_EFFORT',
   'NANOCLAW_FAST_MODE',
+  'PHONE_TWILIO_ACCOUNT_SID',
   'CONTAINER_CPU_LIMIT',
   'CONTAINER_MEMORY_LIMIT',
   'CONTAINER_PIDS_LIMIT',
@@ -76,6 +77,8 @@ export const FAST_MODE = ['1', 'true'].includes(
  */
 export const ASSISTANT_HAS_OWN_NUMBER =
   (process.env.ASSISTANT_HAS_OWN_NUMBER || envConfig.ASSISTANT_HAS_OWN_NUMBER) === 'true';
+
+export const PHONE_TWILIO_ACCOUNT_SID = process.env.PHONE_TWILIO_ACCOUNT_SID ?? envConfig.PHONE_TWILIO_ACCOUNT_SID;
 
 // Absolute paths needed for container mounts
 const PROJECT_ROOT = process.cwd();

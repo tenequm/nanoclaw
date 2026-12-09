@@ -23,6 +23,7 @@ import {
   EGRESS_LOCKDOWN,
   GROUPS_DIR,
   INSTALL_SLUG,
+  PHONE_TWILIO_ACCOUNT_SID,
   TIMEZONE,
 } from './config.js';
 import { CONTAINER_PLUGINS_DIR, materializeContainerJson } from './container-config.js';
@@ -1463,6 +1464,7 @@ export function composeSessionSpec(input: ComposeSessionSpecInput): SessionSpec 
   const env: Record<string, string> = {
     TZ: containerConfig.timezone ?? TIMEZONE,
     ...mailboxEnvironment,
+    ...(PHONE_TWILIO_ACCOUNT_SID && { PHONE_TWILIO_ACCOUNT_SID }),
     ...(input.wakeReason && { NANOCLAW_WAKE_REASON: input.wakeReason }),
   };
   // The contributed lane (ContainerSpec.contributedEnv): registry-sourced env,
