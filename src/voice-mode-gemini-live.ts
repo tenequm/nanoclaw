@@ -376,7 +376,7 @@ export class GeminiLiveTranscriber {
 
   /** Audio into ~100 ms chunks: a burst (the pre-roll, audio queued during setup) goes out paced the same. */
   private write(activity: Activity, pcm: Int16Array): void {
-    for (let at = 0; at < pcm.length; ) {
+    for (let at = 0; at < pcm.length;) {
       const take = Math.min(pcm.length - at, this.chunkMax - activity.chunkSamples);
       activity.chunk.push(pcm.subarray(at, at + take));
       activity.chunkSamples += take;

@@ -127,8 +127,7 @@ export interface AgentStatusResponse {
   status: AgentStatus;
 }
 export type AgentSettingsRequest =
-  | { model: string | null; effort?: string | null }
-  | { model?: string | null; effort: string | null };
+  { model: string | null; effort?: string | null } | { model?: string | null; effort: string | null };
 export interface AgentSettingsResponse {
   agent: AgentSettings;
 }

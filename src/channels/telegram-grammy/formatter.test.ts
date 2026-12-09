@@ -74,8 +74,7 @@ describe('renderFS', () => {
       '| col1 | col2 |\n|---|---|\n| row | see [the official docs page available right here](https://example.com) |';
     const fs = renderFS(md);
     const link = fs.entities.find((e) => e.type === 'text_link') as
-      | { offset: number; length: number; url: string }
-      | undefined;
+      { offset: number; length: number; url: string } | undefined;
     expect(link).toBeDefined();
     expect(link!.url).toBe('https://example.com');
     expect(fs.text.slice(link!.offset, link!.offset + link!.length)).toBe(

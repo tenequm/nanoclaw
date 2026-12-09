@@ -29,7 +29,7 @@ async function handoff(row: QuestionRow): Promise<boolean> {
     let delivered = false;
     // Only the agent's own question flow: host approval handlers never see an app answer.
     try {
-      delivered = await handleInteractiveResponse({
+      const outcome = await handleInteractiveResponse({
         questionId: row.question_id,
         instance: 'app',
         messageId: row.id,
@@ -39,6 +39,8 @@ async function handoff(row: QuestionRow): Promise<boolean> {
         platformId: c.id,
         threadId: null,
       });
+      // 'closed': the asking session is gone, so the answer has nowhere to go and is done too.
+      delivered = outcome === 'accepted' || outcome === 'closed';
     } catch {
       log.warn('App question handoff failed');
     }

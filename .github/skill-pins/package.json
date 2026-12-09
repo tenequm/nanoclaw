@@ -30,14 +30,14 @@
     "@livekit/rtc-node": "1.2.1",
     "@microsoft/teams.cli": "3.0.2",
     "@onecli-sh/sdk": "2.2.1",
-    "@openai/codex": "0.162.1",
+    "@openai/codex": "0.169.0",
     "@opencode-ai/sdk": "1.18.25",
     "@playwright/cli": "0.1.23",
     "@resend/chat-sdk-adapter": "0.3.0",
     "@types/qrcode": "1.5.6",
     "@types/ws": "8.18.2",
     "@whiskeysockets/baileys": "7.0.0-rc14",
-    "agent-browser": "0.43.0",
+    "agent-browser": "0.45.0",
     "chat-adapter-imessage": "0.1.1",
     "livekit-server-sdk": "2.19.1",
     "mcp-remote": "0.1.38",
@@ -61,6 +61,7 @@
     "@beeper/chat-adapter-matrix": {
       "version": "0.2.0",
       "sources": [
+        ".claude/skills/add-matrix/SKILL.md nc:run",
         ".claude/skills/add-matrix/SKILL.md nc:dep"
       ]
     },
@@ -73,6 +74,7 @@
     "@chat-adapter/discord": {
       "version": "4.41.1",
       "sources": [
+        ".claude/skills/add-discord/SKILL.md nc:run",
         ".claude/skills/add-discord/SKILL.md nc:dep"
       ]
     },
@@ -204,7 +206,7 @@
       ]
     },
     "@openai/codex": {
-      "version": "0.162.1",
+      "version": "0.169.0",
       "sources": [
         ".claude/skills/add-codex/SKILL.md nc:json-merge"
       ]
@@ -247,7 +249,7 @@
       ]
     },
     "agent-browser": {
-      "version": "0.43.0",
+      "version": "0.45.0",
       "sources": [
         "container/cli-tools.json"
       ]

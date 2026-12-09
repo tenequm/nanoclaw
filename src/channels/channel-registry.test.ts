@@ -246,8 +246,13 @@ describe('channel registry — instance keying', () => {
       JSON.stringify({ text: 'to the tester bot' }),
       undefined,
       'slack-tester',
+      undefined,
+      undefined,
+      'out-1',
     );
     expect(tester.delivered).toHaveLength(1);
+    // The row id reaches the adapter, so a split reply can resume on retry.
+    expect(tester.delivered[0].deliveryId).toBe('out-1');
   });
 
   it('dispatches clearTyping to the exact adapter instance, like setTyping', async () => {

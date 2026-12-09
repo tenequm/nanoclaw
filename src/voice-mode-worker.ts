@@ -2167,7 +2167,7 @@ export function meetingWake(env: Record<string, string | undefined>): { name: st
 /** Every `hey <agent>` in a transcript, in order. */
 export function matchWakes(text: string, names: readonly WakeName[]): Array<{ start: number; end: number }> {
   const found: Array<{ start: number; end: number }> = [];
-  for (let from = 0; ; ) {
+  for (let from = 0; ;) {
     const match = matchWake(text.slice(from), names);
     if (!match) return found;
     found.push({ start: from + match.start, end: from + match.end });
@@ -2267,15 +2267,7 @@ export const SPEECH_FLOOR_MS = 300;
 
 /** Why a turn's activity ended. */
 export type TurnEnd =
-  | 'pause'
-  | 'send'
-  | 'discard'
-  | 'agent'
-  | 'asleep'
-  | 'unaddressed'
-  | 'switch'
-  | 'review'
-  | 'dropped';
+  'pause' | 'send' | 'discard' | 'agent' | 'asleep' | 'unaddressed' | 'switch' | 'review' | 'dropped';
 
 interface OpenTurn {
   kind: 'auto' | 'review';

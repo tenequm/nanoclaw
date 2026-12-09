@@ -42,7 +42,7 @@ import { getDb, hasTable } from '../db/connection.js';
 import { deletePendingQuestion, getPendingQuestion, getSession } from '../db/sessions.js';
 import { log } from '../log.js';
 import { hasAdminPrivilege } from '../modules/permissions/db/user-roles.js';
-import { registerResponseHandler, type ResponsePayload } from '../response-registry.js';
+import { registerResponseHandler, type ResponseOutcome, type ResponsePayload } from '../response-registry.js';
 import { resolveSession, writeOutboundDirect } from '../session-manager.js';
 import type { MessagingGroup, MessagingGroupAgent, Session } from '../types.js';
 import {
@@ -485,12 +485,12 @@ function namespacedUserId(payload: ResponsePayload): string | null {
  * such id is a model-picker choice today. Re-checks admin for the pressing
  * user (NOT the original requester) and applies the model change.
  */
-async function handleHostCommandResponse(payload: ResponsePayload): Promise<boolean> {
+async function handleHostCommandResponse(payload: ResponsePayload): Promise<ResponseOutcome | false> {
   if (!payload.questionId.startsWith('hcmd-')) return false;
-  if (!(await hasTable(getDb(), 'pending_questions'))) return true; // ours, but nowhere to land
+  if (!(await hasTable(getDb(), 'pending_questions'))) return 'closed'; // ours, but nowhere to land
 
   const pq = await getPendingQuestion(payload.questionId);
-  if (!pq) return true; // already resolved, expired, or a duplicate tap
+  if (!pq) return 'ignored'; // already resolved, expired, or a duplicate tap
 
   const session = await getSession(pq.session_id);
   // Delete up front: a duplicate tap must not double-apply, and no other
@@ -499,7 +499,7 @@ async function handleHostCommandResponse(payload: ResponsePayload): Promise<bool
 
   if (!session) {
     log.warn('Host-command card lost its session', { questionId: payload.questionId, sessionId: pq.session_id });
-    return true;
+    return 'closed';
   }
 
   const reply = (text: string): Promise<void> =>
@@ -516,12 +516,12 @@ async function handleHostCommandResponse(payload: ResponsePayload): Promise<bool
   if (!actor || !(await hasAdminPrivilege(actor, agentGroupId))) {
     log.warn('Non-admin tapped a host-command card', { questionId: payload.questionId, userId: payload.userId });
     await reply('Permission denied: switching models requires admin access.');
-    return true;
+    return 'refused';
   }
 
   const res = await setModel(agentGroupId, payload.value, actor);
   await reply(res.ok ? modelChangeConfirmation(res.view, MD_FMT) : failureMessage(res));
-  return true;
+  return 'accepted';
 }
 
 registerResponseHandler(handleHostCommandResponse);

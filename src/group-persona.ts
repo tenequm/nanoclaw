@@ -38,7 +38,10 @@ export function readGroupPersona(groupDir: string, fileName: string = PERSONA_PR
   try {
     fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
     const stat = fs.fstatSync(fd);
-    if (!stat.isFile()) return null;
+    if (!stat.isFile()) {
+      log.warn('Group standing instructions are not a regular file; omitting persona', { file });
+      return null;
+    }
     // Bounded: the file is agent-writable and a huge one would stall the host's synchronous read.
     if (stat.size > MAX_PERSONA_READ_BYTES) {
       log.warn('Group standing instructions are oversized; reading only the start', { file, bytes: stat.size });

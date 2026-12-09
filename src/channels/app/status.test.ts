@@ -20,17 +20,15 @@ it('persists revisions across restart, maps ticks, prioritizes questions and exp
   await db.run('INSERT INTO app_statuses VALUES (?, ?, ?, ?, ?)', 'conv_taylor01', 39, 'idle', null, 0);
   let open: string[] = [];
   let event: (e: EventRow) => void = () => {};
-  const states = vi.fn(
-    async (): Promise<ContainerRecord[]> => [
-      {
-        currentTool: 'Bash',
-        turn: 'idle' as const,
-        updatedAt: parseIsoTimestamp(new Date().toISOString()),
-        toolDeclaredTimeoutMs: null,
-        toolStartedAt: null,
-      },
-    ],
-  );
+  const states = vi.fn(async (): Promise<ContainerRecord[]> => [
+    {
+      currentTool: 'Bash',
+      turn: 'idle' as const,
+      updatedAt: parseIsoTimestamp(new Date().toISOString()),
+      toolDeclaredTimeoutMs: null,
+      toolStartedAt: null,
+    },
+  ]);
   const deps: StatusDeps = {
     db: () => db,
     containerStates: states,

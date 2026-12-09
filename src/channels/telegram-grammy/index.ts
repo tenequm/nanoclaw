@@ -178,11 +178,16 @@ class TelegramGrammyAdapter implements ChannelAdapter {
           }).pipe(Effect.catchCause(() => Effect.succeed(undefined)));
           const user = ctx.from;
           const cbMsg = ctx.callbackQuery?.message;
-          onAction(
-            parsed.questionId,
-            parsed.value,
-            user ? String(user.id) : '',
-            cbMsg ? callbackCardAddress(cbMsg) : undefined,
+          // The host's onAction rejects instead of logging since upstream #4168; not awaited so polling isn't held.
+          void Promise.resolve(
+            onAction(
+              parsed.questionId,
+              parsed.value,
+              user ? String(user.id) : '',
+              cbMsg ? callbackCardAddress(cbMsg) : undefined,
+            ),
+          ).catch((err: unknown) =>
+            log.error('Failed to handle question response', { questionId: parsed.questionId, err }),
           );
           // A deferred card (gateway approval) is finalized by core once it has
           // authorized the click; editing here would show a decision core may refuse.
