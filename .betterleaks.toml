@@ -74,4 +74,5 @@ regexes = ['''MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgcHxq9X9L26iCQrkR''
 # public compose default password and a made-up Slack token in a test.
 [[allowlists]]
 description = "Upstream fixtures with made-up or public default credentials"
+targetRules = ["generic-password", "curl-auth-header"]
 paths = ['''^\.claude/skills/add-onecli/scripts/postgres-password(?:\.test)?\.ts$''', '''^setup/slack-worker\.test\.ts$''']

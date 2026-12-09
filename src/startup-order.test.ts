@@ -63,7 +63,7 @@ vi.mock('./host-lifecycle.js', () => ({
   onHostShutdown: vi.fn(),
 }));
 vi.mock('./router.js', () => ({ routeInbound: state.routeInbound }));
-vi.mock('./response-registry.js', () => ({ dispatchResponse: (payload: unknown) => state.respond(payload) }));
+vi.mock('./response-registry.js', () => ({ dispatchResponse: state.respond }));
 vi.mock('./channels/index.js', () => ({}));
 vi.mock('./modules/index.js', () => ({}));
 vi.mock('./cli/commands/index.js', () => ({}));

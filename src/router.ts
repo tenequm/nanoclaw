@@ -828,7 +828,7 @@ export async function deliverToAgent(
   );
 
   const messageId = messageIdForAgent(event.message.id, agent.agent_group_id);
-  let content = event.message.content;
+  let content: string;
   // In arrival order: a message waiting for wake context is not overtaken. The
   // finally releases the turn on every way out, so no exit holds the next message.
   const turn = takeWriteTurn(session.id);

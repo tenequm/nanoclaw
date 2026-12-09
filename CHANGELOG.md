@@ -4,6 +4,10 @@ All notable changes to NanoClaw will be documented in this file.
 
 ## [Unreleased]
 
+### ✨ New
+
+- **`NANOCLAW_DEFAULT_EFFORT` sets the reasoning effort for agents without their own.** Like `NANOCLAW_DEFAULT_MODEL`, a group's own effort always wins, the value is read at the next container start, and anything but `low`, `medium`, `high`, `xhigh` or `max` is ignored. The app's agent status reports it as `defaultEffort`. Installs that leave it unset are unaffected.
+
 ## [2026.11.0] - 2026-11-20
 
 NanoClaw 2026.11.0 is the new stable release, so `/update-nanoclaw` on the default `stable` channel now offers it. 🦐 It covers everything since 2026.10.0 and was tested on the `beta` channel through nine pre-releases. Five changes you'll notice first:
@@ -45,7 +49,6 @@ Thanks to everyone who ran the betas and told us what broke, and to the communit
 
 ### ✨ New
 
-- **`NANOCLAW_DEFAULT_EFFORT` sets the reasoning effort for agents without their own.** Like `NANOCLAW_DEFAULT_MODEL`, a group's own effort always wins, the value is read at the next container start, and anything but `low`, `medium`, `high`, `xhigh` or `max` is ignored. The app's agent status reports it as `defaultEffort`. Installs that leave it unset are unaffected.
 - **Agents can create other agents from templates.** Ask in chat, or pick one from `ncl templates list` or the public library ([using templates](https://docs.nanoclaw.dev/templates/using-templates)). ([#4112](https://github.com/nanocoai/nanoclaw/pull/4112))
 - **Cursor is an agent provider.** Run `/add-cursor` or pick Cursor in setup; it needs a locally built agent image ([providers](https://docs.nanoclaw.dev/extend/providers)). ([#4107](https://github.com/nanocoai/nanoclaw/pull/4107))
 - **Setup waits for a slow first reply instead of failing**, and shows each stage with its time, so local models that take minutes to load pass setup. Setup without a terminal now stops waiting after 2 minutes instead of 30 seconds. ([#4108](https://github.com/nanocoai/nanoclaw/pull/4108))
