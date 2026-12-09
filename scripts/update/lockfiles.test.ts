@@ -210,7 +210,8 @@ afterEach(() => {
   for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
 });
 
-describe('update lockfile conflicts', () => {
+// Each case drives real git through many subprocesses; slow under full-suite load (see 81f5e10b).
+describe('update lockfile conflicts', { timeout: 60_000 }, () => {
   it('regenerates a lockfile-only conflict from upstream and reaches prepared', () => {
     const { install } = fixture();
     const { runtime, calls } = runner();

@@ -1484,7 +1484,8 @@ describe('update-nanoclaw transaction end to end', { timeout: 60_000 }, () => {
   });
 });
 
-describe('agent-runner typecheck during validate', () => {
+// Each case drives real git and a real tsc/bun typecheck; same allowance as the suite above.
+describe('agent-runner typecheck during validate', { timeout: 60_000 }, () => {
   interface Call {
     command: string;
     args: string[];
