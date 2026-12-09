@@ -6,11 +6,31 @@ import { registerTools } from './server.js';
 import type { McpToolDefinition } from './types.js';
 
 const brief = z.object({
-  to: z.string().regex(/^\+[1-9]\d{7,14}$/, 'Use an E.164 number with its country code'),
-  callee: z.string().trim().min(1).max(256),
-  language: z.string().trim().min(1).max(64).describe('BCP-47 language of the call'),
-  onBehalfOf: z.string().trim().min(1).max(256).describe('Name used in the AI disclosure'),
-  goal: z.string().trim().min(1).max(4000),
+  to: z
+    .string()
+    .regex(/^\+[1-9]\d{7,14}$/, 'Use an E.164 number with its country code')
+    .describe("The venue's own number in E.164, from its website or Google Maps, e.g. +34922123456"),
+  callee: z.string().trim().min(1).max(256).describe('Venue and town, e.g. "Restaurante El Cine, Los Cristianos"'),
+  language: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .describe("The callee's language as a BCP-47 tag with region: es-ES for Spain, pt-PT for Portugal"),
+  onBehalfOf: z
+    .string()
+    .trim()
+    .min(1)
+    .max(256)
+    .describe("The owner's first name; said aloud to the callee in the AI disclosure"),
+  goal: z
+    .string()
+    .trim()
+    .min(1)
+    .max(4000)
+    .describe(
+      'One outcome with the date written out, weekday and venue-local 24h time, e.g. "Table for 2 on Thursday 10 December at 20:00"; never "tomorrow"',
+    ),
   mayAccept: z.string().trim().min(1).max(4000).optional().describe('What may be agreed without asking'),
   facts: z.string().trim().min(1).max(4000).optional().describe('Facts the voice model may give out'),
 });

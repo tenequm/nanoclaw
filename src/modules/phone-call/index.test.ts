@@ -22,7 +22,7 @@ import { upsertUser } from '../permissions/db/users.js';
 import type { MessagingGroup, Session } from '../../types.js';
 import * as webhook from '../../webhook-server.js';
 import * as approvals from '../approvals/primitive.js';
-import { PhoneCalls } from './index.js';
+import { mayPlaceCalls, PhoneCalls } from './index.js';
 
 const session = { id: 's1', agent_group_id: 'g1' } as Session;
 const brief = {
@@ -499,4 +499,12 @@ describe('outbound phone actions and worker routes', () => {
     await place();
     expect(api.createDispatch).toHaveBeenCalledTimes(2);
   });
+});
+
+it('shows the phone-call instructions only to agent groups allowed to call', () => {
+  vi.stubEnv('PHONE_CALL_AGENT_GROUPS', ' other, g1 ');
+  expect(mayPlaceCalls({ id: 'g1' })).toBe(true);
+  expect(mayPlaceCalls({ id: 'g2' })).toBe(false);
+  vi.stubEnv('PHONE_CALL_AGENT_GROUPS', '');
+  expect(mayPlaceCalls({ id: 'g1' })).toBe(false);
 });

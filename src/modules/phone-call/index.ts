@@ -31,6 +31,7 @@ import { reenterGuardedDeliveryAction, registerDeliveryAction } from '../../deli
 import { envValue } from '../../env.js';
 import { HOLD, DENY, defineGuardedAction, unguarded } from '../../guard/index.js';
 import { log } from '../../log.js';
+import { registerModuleSectionGate } from '../../project-doc-compose.js';
 import type { Session } from '../../types.js';
 import type { PhoneBrief, PhoneReport } from '../../voice-mode-phone.js';
 import {
@@ -396,3 +397,7 @@ registerDeliveryAction(
   },
   unguarded('only the requesting session can resolve its pending phone question'),
 );
+
+// The phone-call instructions reach only agents that may place calls.
+export const mayPlaceCalls = (group: { id: string }): boolean => envList('PHONE_CALL_AGENT_GROUPS').includes(group.id);
+registerModuleSectionGate('calls', mayPlaceCalls);

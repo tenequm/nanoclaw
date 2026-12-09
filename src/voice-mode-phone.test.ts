@@ -5,7 +5,7 @@ import { RoomEvent } from '@livekit/rtc-node';
 import { SipCallError, SipClient } from 'livekit-server-sdk';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { runPhoneCall, sipDial, type PhoneReport } from './voice-mode-phone.js';
+import { phoneInstructions, runPhoneCall, sipDial, venueTimeZone, type PhoneReport } from './voice-mode-phone.js';
 
 const session = Object.assign(new EventEmitter(), { start: vi.fn(), generateReply: vi.fn() });
 vi.mock('@livekit/agents', async (importOriginal) => {
@@ -193,4 +193,23 @@ it('refuses invalid dev worker destinations before contacting the SIP client', a
     await expect(sipDial({}, { ...brief, to })('test-room')).rejects.toThrow('E.164');
   }
   expect(create).not.toHaveBeenCalled();
+});
+
+it("gives the voice today's date so it can place relative dates", () => {
+  const text = phoneInstructions(
+    { to: '+34922000000', callee: 'Bar', language: 'es-ES', onBehalfOf: 'Misha', goal: 'Table for 2' },
+    new Date('2026-12-09T20:00:00Z'),
+  );
+  expect(text).toContain('Today is Wednesday, 9 December 2026, and it is 20:00 where they are');
+});
+
+it.each([
+  ['+34922123456', 'Atlantic/Canary'],
+  ['+34828123456', 'Atlantic/Canary'],
+  ['+34911234567', 'Europe/Madrid'],
+  ['+34612345678', 'Europe/Madrid'],
+  ['+351213456789', 'Europe/Lisbon'],
+  ['+351296123456', 'Atlantic/Azores'],
+])('places %s in %s', (to, zone) => {
+  expect(venueTimeZone(to)).toBe(zone);
 });

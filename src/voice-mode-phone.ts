@@ -88,7 +88,24 @@ interface PhoneDeps {
   log: Pick<Console, 'info' | 'warn'>;
 }
 
-function phoneInstructions(brief: PhoneBrief): string {
+/** The callee's time zone from its number, for greetings and relative dates; mainland Spain otherwise. */
+export function venueTimeZone(to: string): string {
+  if (/^\+34[89]2[28]/.test(to)) return 'Atlantic/Canary';
+  if (/^\+3512(92|95|96)/.test(to)) return 'Atlantic/Azores';
+  if (to.startsWith('+351')) return 'Europe/Lisbon';
+  return 'Europe/Madrid';
+}
+
+export function phoneInstructions(brief: PhoneBrief, now = new Date()): string {
+  const timeZone = venueTimeZone(brief.to);
+  const today = now.toLocaleDateString('en-GB', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone,
+  });
+  const time = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone });
   return [
     `You are placing a phone call to ${brief.callee} on behalf of ${brief.onBehalfOf}. You are an AI voice assistant, and the person who answers is busy staff, not a customer of yours.`,
     '',
@@ -101,6 +118,7 @@ function phoneInstructions(brief: PhoneBrief): string {
     '',
     '# Goal',
     brief.goal,
+    `Today is ${today}, and it is ${time} where they are: greet for the time of day, and use the date to understand relative dates they say.`,
     '',
     '# You may agree to this without asking',
     brief.mayAccept ?? 'Only exactly what the goal says.',
@@ -120,7 +138,7 @@ function phoneInstructions(brief: PhoneBrief): string {
     '- An answering machine, a phone menu or a voicemail: leave no message, record `no_human`, end the call.',
     '',
     '# Ending',
-    'Call `record_outcome` exactly once, as soon as the result is clear, then call `end_call` at once. Say goodbye only once, when `end_call` tells you to.',
+    'Call `record_outcome` exactly once, as soon as the result is clear, then call `end_call` at once, without speaking in between. Do not thank them or say goodbye before `end_call`: it tells you to say goodbye, once.',
   ].join('\n');
 }
 
@@ -231,7 +249,7 @@ export async function runPhoneCall(
       }),
       execute: async (result) => {
         outcome = result;
-        return 'Recorded. Call end_call now.';
+        return 'Recorded. Call end_call now, without speaking.';
       },
     });
 
