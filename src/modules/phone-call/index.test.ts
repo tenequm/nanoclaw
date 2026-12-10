@@ -503,6 +503,164 @@ describe('outbound phone actions and worker routes', () => {
     expect(api.createDispatch).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { voice: 'Tech Advisor 4' },
+    { voice: 'voice_abc123' },
+    { opening: 'whoever' },
+    { silenceMs: 500 },
+    { silenceMs: 10_001 },
+    { silenceMs: 1500.5 },
+    { silenceMs: 1500, opening: 'agent_first' },
+    { voicemail: 'shout' },
+    { voicemailMessage: 'Call me back.' },
+    { voicemailMessage: 'Call me back.', voicemail: 'hang_up' },
+    { voicemailMessage: 'x'.repeat(501), voicemail: 'leave_message' },
+    { voicemail: 'leave_message' },
+    { maxDurationS: 29 },
+    { maxDurationS: 481 },
+    { maxDurationS: 60.5 },
+  ])('rejects per-call option %o at the host', async (fields) => {
+    await request(fields);
+    expect(await cards()).toHaveLength(0);
+    expect(approvals.notifyAgent).toHaveBeenCalledWith(session, expect.stringMatching(/^place_call refused: invalid /));
+    expect(api.createDispatch).not.toHaveBeenCalled();
+  });
+
+  it('shows the defaults on the card when the brief sets no per-call option', async () => {
+    await request();
+    const [card] = await cards();
+    for (const line of [
+      'Voice: default.',
+      'Opening: waits for them to speak; greets after 4 s of silence.',
+      'Time limit: 480 s after they answer.',
+      'Voicemail: hangs up without a message.',
+    ])
+      expect(card.question).toContain(line);
+  });
+
+  it('shows every per-call choice on the card and hands them to the worker', async () => {
+    const check = vi.spyOn(adapter.phoneCalls, 'checkVoice').mockResolvedValue('resolved');
+    const message = 'Привіт, це асистент Міші.\n```\nПередзвонить.';
+    const fields = {
+      voice: ' UK-UA-Advisor-2 ',
+      opening: 'agent_first',
+      voicemail: 'leave_message',
+      voicemailMessage: message,
+      maxDurationS: 90,
+    };
+    await request(fields);
+    expect(check).toHaveBeenCalledExactlyOnceWith('uk-ua-advisor-2');
+    const [card] = await cards();
+    for (const line of [
+      `Voice: ${quoteForCard('uk-ua-advisor-2')}.`,
+      'Opening: the agent speaks first, as soon as they answer.',
+      'Time limit: 90 s after they answer.',
+      'Voicemail: leaves this message:\n' + fenceForCard(message),
+    ])
+      expect(card.question).toContain(line);
+    await click(card.approval_id);
+    expect(check).toHaveBeenCalledOnce();
+    expect((await post('brief', lastDispatch().id)).json()).toEqual({
+      ...brief,
+      ...fields,
+      voice: 'uk-ua-advisor-2',
+    });
+  });
+
+  it('greets after the chosen silence on a callee_first card', async () => {
+    await request({ opening: 'callee_first', silenceMs: 1500 });
+    expect((await cards())[0].question).toContain('greets after 1.5 s of silence.');
+  });
+
+  it.each([
+    ['unavailable', 'Gemini\'s voice library has no "no-such-voice"'],
+    ['lookup_failed', 'could not be checked'],
+  ] as const)('refuses a voice the catalog answers %s for, before any card', async (status, text) => {
+    vi.spyOn(adapter.phoneCalls, 'checkVoice').mockResolvedValue(status);
+    await request({ voice: 'no-such-voice' });
+    expect(await cards()).toHaveLength(0);
+    expect(approvals.notifyAgent).toHaveBeenCalledWith(session, expect.stringContaining(text));
+    expect(api.createDispatch).not.toHaveBeenCalled();
+  });
+
+  it("checks a voice against the host's Gemini catalog, confirming before it refuses", async () => {
+    const lookup = vi.fn().mockResolvedValue({ status: 'unavailable' });
+    const withCatalog = createVoiceModeAdapter({
+      publicUrl: 'http://localhost',
+      livekit: { ...settings, api },
+      catalog: { lookup } as never,
+    });
+    expect(await withCatalog.phoneCalls.checkVoice('kore')).toBe('unavailable');
+    expect(lookup).toHaveBeenCalledExactlyOnceWith('gemini', 'kore', { confirm: true });
+    expect(await new PhoneCalls({ ...settings, api }).checkVoice('kore')).toBe('lookup_failed');
+  });
+
+  it('turns the legacy goal / mayAccept / facts shape into the voice prompt the owner approves', async () => {
+    const { instructions: _instructions, ...metadata } = brief;
+    await request({
+      ...metadata,
+      language: 'es-ES',
+      goal: 'Table for 2 on Saturday 16 January at 20:00',
+      mayAccept: '19:30 to 20:30',
+      facts: 'Booking name Alex',
+      instructions: undefined,
+    });
+    const [card] = await cards();
+    const payload = JSON.parse(card.payload);
+    expect(Object.keys(payload)).not.toContain('goal');
+    expect(payload.instructions).toBe(
+      [
+        'You are an AI assistant phoning Test desk on behalf of Alex.',
+        'RESPOND IN SPANISH (SPAIN). YOU MUST RESPOND UNMISTAKABLY IN SPANISH (SPAIN).',
+        '',
+        'Task: Table for 2 on Saturday 16 January at 20:00',
+        'You may agree without asking: 19:30 to 20:30',
+        'Facts you may give when asked: Booking name Alex',
+        '',
+        '1. When they answer, greet them, say you are an AI assistant calling for Alex, and ask for what you need.',
+        "2. If they offer anything else, don't decline it: say you'll check and call ask_assistant. Do the same when they ask something you can't answer from the above.",
+        '3. When they have confirmed everything, including the name, say goodbye, call record_outcome, then end_call.',
+        '',
+        'If an answering machine or phone menu picks up, call record_outcome with no_human, then end_call.',
+      ].join('\n'),
+    );
+    expect(card.question).toContain(fenceForCard(payload.instructions));
+    await click(card.approval_id);
+    expect((await post('brief', lastDispatch().id)).json()).toMatchObject({ instructions: payload.instructions });
+  });
+
+  it('still validates a legacy request', async () => {
+    const { instructions: _instructions, ...metadata } = brief;
+    await request({ ...metadata, goal: ' ', instructions: undefined });
+    expect(await cards()).toHaveLength(0);
+    expect(approvals.notifyAgent).toHaveBeenCalledWith(session, expect.stringContaining('invalid goal'));
+  });
+
+  it('refuses a legacy request whose voice prompt the approved replay would refuse, before the card', async () => {
+    const { instructions: _instructions, ...metadata } = brief;
+    await request({ ...metadata, goal: 'g'.repeat(500), mayAccept: 'm'.repeat(500), instructions: undefined });
+    expect(await cards()).toHaveLength(0);
+    expect(approvals.notifyAgent).toHaveBeenCalledWith(session, expect.stringContaining('invalid goal'));
+    expect(approvals.notifyAgent).toHaveBeenCalledWith(session, expect.stringContaining('over 1500 characters'));
+  });
+
+  it("waits for a report only as long as the call's own cap allows", async () => {
+    await request({ maxDurationS: 60 });
+    await click((await cards())[0].approval_id);
+    const { id } = lastDispatch();
+    await post('brief', id);
+    await vi.advanceTimersByTimeAsync(60_000 + 120_000 - 1);
+    expect(approvals.notifyAgent).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.stringContaining('did not return'),
+    );
+    await vi.advanceTimersByTimeAsync(1);
+    expect(approvals.notifyAgent).toHaveBeenCalledWith(
+      expect.objectContaining(session),
+      expect.stringContaining('did not return a report'),
+    );
+  });
+
   it('refuses an approval given more than 30 minutes after the request', async () => {
     await request();
     const [card] = await cards();

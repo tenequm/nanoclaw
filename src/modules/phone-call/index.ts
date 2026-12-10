@@ -17,7 +17,14 @@ import {
   DEFAULT_LIVEKIT_AGENT_NAME,
   LIVEKIT_PROTOCOL_VERSION,
   PHONE_MAX_CALL_MS,
+  PHONE_MIN_CALL_S,
   PHONE_NUMBER_PATTERN,
+  PHONE_OPENINGS,
+  PHONE_SILENCE_MS,
+  PHONE_VOICEMAIL,
+  PHONE_VOICEMAIL_MAX_CHARS,
+  PHONE_VOICE_PATTERN,
+  phoneCallCapMs,
   PHONE_ASK_REPLY_MS,
   PHONE_ASK_HOLD_MS,
   PHONE_CALLEE_IDENTITY,
@@ -32,6 +39,7 @@ import { mayPlaceCalls } from '../../config.js';
 import { envList } from '../../env.js';
 import { HOLD, DENY, defineGuardedAction, unguarded } from '../../guard/index.js';
 import { log } from '../../log.js';
+import type { VoiceStatus } from '../../channels/voice-mode-tts-catalog.js';
 import type { Session } from '../../types.js';
 import type { PhoneBrief, PhoneReport } from '../../voice-mode-phone.js';
 import {
@@ -51,14 +59,102 @@ const MAX_REPORT_BODY_BYTES = 256 * 1024;
 const MAX_HANDLED_REQUESTS = 10_000;
 
 const textField = (max: number) => z.string().trim().min(1).max(max);
-const placeRequest = z.object({
+const callFields = {
   requestId: textField(128),
   to: z.string().regex(PHONE_NUMBER_PATTERN, 'Use an E.164 number with 8 to 15 digits'),
   callee: textField(256),
   onBehalfOf: textField(256),
   language: textField(64),
-  instructions: z.string().max(1500).regex(/\S/, 'Write a nonempty voice prompt'),
-});
+};
+const PHONE_INSTRUCTIONS_MAX_CHARS = 1500;
+const placeRequest = z
+  .object({
+    ...callFields,
+    instructions: z.string().max(PHONE_INSTRUCTIONS_MAX_CHARS).regex(/\S/, 'Write a nonempty voice prompt'),
+    voice: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .regex(PHONE_VOICE_PATTERN, 'Use a Gemini preset voice id such as en-us-techagent-4')
+      .optional(),
+    opening: z.enum(PHONE_OPENINGS).optional(),
+    silenceMs: z.number().int().min(PHONE_SILENCE_MS.min).max(PHONE_SILENCE_MS.max).optional(),
+    voicemail: z.enum(PHONE_VOICEMAIL).optional(),
+    voicemailMessage: textField(PHONE_VOICEMAIL_MAX_CHARS).optional(),
+    maxDurationS: z
+      .number()
+      .int()
+      .min(PHONE_MIN_CALL_S)
+      .max(PHONE_MAX_CALL_MS / 1000)
+      .optional(),
+  })
+  .superRefine((brief, ctx) => {
+    if (brief.silenceMs !== undefined && brief.opening === 'agent_first')
+      ctx.addIssue({ code: 'custom', path: ['silenceMs'], message: 'silenceMs applies only to callee_first' });
+    if (brief.voicemail === 'leave_message' && !brief.voicemailMessage)
+      ctx.addIssue({ code: 'custom', path: ['voicemailMessage'], message: 'leave_message needs the message text' });
+    if (brief.voicemailMessage && brief.voicemail !== 'leave_message')
+      ctx.addIssue({ code: 'custom', path: ['voicemail'], message: 'set leave_message to leave voicemailMessage' });
+  });
+type PlaceRequest = z.infer<typeof placeRequest>;
+const LANGUAGE_NAMES = new Intl.DisplayNames(['en'], { type: 'language', languageDisplay: 'standard' });
+
+/**
+ * The tool's shape before the agent wrote the voice prompt (goal / mayAccept / facts), which an agent session resumed
+ * from that time still sends. Turned into the prompt that shape produced, before the owner's card, so the card shows
+ * what the voice will be told.
+ */
+const legacyRequest = z
+  .object({
+    ...callFields,
+    goal: textField(4000),
+    mayAccept: textField(4000).optional(),
+    facts: textField(4000).optional(),
+  })
+  .transform(({ goal, mayAccept, facts, ...fields }, ctx): PlaceRequest => {
+    const tag = (() => {
+      try {
+        return Intl.getCanonicalLocales(fields.language)[0];
+      } catch {
+        return undefined;
+      }
+    })();
+    const language = (tag && LANGUAGE_NAMES.of(tag)?.toUpperCase()) ?? fields.language;
+    const instructions = [
+      `You are an AI assistant phoning ${fields.callee} on behalf of ${fields.onBehalfOf}.`,
+      `RESPOND IN ${language}. YOU MUST RESPOND UNMISTAKABLY IN ${language}.`,
+      '',
+      `Task: ${goal}`,
+      `You may agree without asking: ${mayAccept ?? 'only exactly the task'}`,
+      `Facts you may give when asked: ${facts ?? 'none'}`,
+      '',
+      `1. When they answer, greet them, say you are an AI assistant calling for ${fields.onBehalfOf}, and ask for what you need.`,
+      "2. If they offer anything else, don't decline it: say you'll check and call ask_assistant. Do the same when they ask something you can't answer from the above.",
+      '3. When they have confirmed everything, including the name, say goodbye, call record_outcome, then end_call.',
+      '',
+      'If an answering machine or phone menu picks up, call record_outcome with no_human, then end_call.',
+    ].join('\n');
+    // The approved card is replayed through placeRequest, so a prompt it would refuse must not reach the owner.
+    if (instructions.length > PHONE_INSTRUCTIONS_MAX_CHARS) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['goal'],
+        message: `goal, mayAccept and facts make a voice prompt over ${PHONE_INSTRUCTIONS_MAX_CHARS} characters; shorten them`,
+      });
+      return z.NEVER;
+    }
+    return { ...fields, instructions };
+  });
+/**
+ * A new request: the current shape, or the legacy one when it has a goal and no instructions. An approved card is
+ * read with placeRequest alone: its payload was stored in the current shape, and one stored before instructions
+ * existed showed the owner something else.
+ */
+function parseNewRequest(content: Record<string, unknown>) {
+  return content.instructions === undefined && content.goal !== undefined
+    ? legacyRequest.safeParse(content)
+    : placeRequest.safeParse(content);
+}
 const answerRequest = z.object({ callId: textField(128), questionId: textField(128), answer: textField(2000) });
 const reportSchema = z.object({
   status: z.enum(PHONE_CALL_STATUSES),
@@ -109,7 +205,16 @@ function reportText(call: LiveCall, report: PhoneReport): string {
 export class PhoneCalls {
   private readonly calls = new Map<string, LiveCall>();
 
-  constructor(private readonly config: LiveKitVoiceConfig & { api: LiveKitServerApi }) {}
+  constructor(
+    private readonly config: LiveKitVoiceConfig & { api: LiveKitServerApi },
+    /** Whether Gemini's voice library has a voice; absent: nothing can be checked. */
+    private readonly voices?: (id: string) => Promise<VoiceStatus>,
+  ) {}
+
+  /** A brief's voice against Gemini's live listing: `unavailable` only when the listing proves it absent. */
+  checkVoice(id: string): Promise<VoiceStatus> {
+    return this.voices ? this.voices(id) : Promise.resolve('lookup_failed');
+  }
 
   private finish(call: LiveCall): void {
     this.calls.delete(call.callId);
@@ -210,7 +315,7 @@ export class PhoneCalls {
       call.state = 'fetched';
       call.timer = this.deadline(
         call.callId,
-        PHONE_MAX_CALL_MS + REPORT_GRACE_MS,
+        phoneCallCapMs(call.brief.maxDurationS) + REPORT_GRACE_MS,
         'the worker did not return a report',
       );
       return reply(res, 200, JSON.stringify(call.brief), JSON_HEADERS);
@@ -280,6 +385,21 @@ function invalid(session: Session, action: string, error: z.ZodError): Promise<v
   return notifyAgent(session, `${action} refused: invalid ${issue.path.join('.')} (${issue.message}).`);
 }
 
+/** The per-call choices as the owner's card shows them, defaults included, so nothing is implied. */
+function callChoices(brief: PlaceRequest): string[] {
+  const seconds = (ms: number) => `${ms / 1000} s`;
+  return [
+    `Voice: ${brief.voice ? quoteForCard(brief.voice) : 'default'}.`,
+    brief.opening === 'agent_first'
+      ? 'Opening: the agent speaks first, as soon as they answer.'
+      : `Opening: waits for them to speak; greets after ${seconds(brief.silenceMs ?? PHONE_SILENCE_MS.default)} of silence.`,
+    `Time limit: ${Math.round(phoneCallCapMs(brief.maxDurationS) / 1000)} s after they answer.`,
+    ...(brief.voicemail === 'leave_message'
+      ? ['Voicemail: leaves this message:', fenceForCard(brief.voicemailMessage!)]
+      : ['Voicemail: hangs up without a message.']),
+  ];
+}
+
 // A redelivery after a host restart needs another owner card before it can dial.
 const handledRequests = new Set<string>();
 
@@ -314,7 +434,7 @@ registerDeliveryAction(
   {
     guardAction: placeGuard,
     precheck: async (content, session, grant) => {
-      const parsed = placeRequest.safeParse(content);
+      const parsed = grant ? placeRequest.safeParse(content) : parseNewRequest(content);
       if (!parsed.success) {
         await invalid(session, 'place_call', parsed.error);
         return false;
@@ -343,11 +463,27 @@ registerDeliveryAction(
         );
         return false;
       }
+      // Gemini takes an unknown voice at setup and fails only at the first word, after the callee answered.
+      // Checked once, before the card: the approval replays a voice that passed.
+      const voice = grant ? undefined : parsed.data.voice;
+      const found = voice && (await calls.checkVoice(voice));
+      if (found && found !== 'resolved') {
+        await notifyAgent(
+          session,
+          found === 'unavailable'
+            ? `place_call refused: invalid voice (Gemini's voice library has no ${JSON.stringify(voice)}; use a preset voice id such as en-us-techagent-4, or leave voice out).`
+            : `place_call refused: the voice ${JSON.stringify(voice)} could not be checked against Gemini's voice library just now; try again, or leave voice out.`,
+        );
+        return false;
+      }
       return true;
     },
     onDeny: (_content, session, reason) => notifyAgent(session, `place_call refused: ${reason}.`),
     requestHold: async (content, session) => {
-      const payload = placeRequest.parse(content);
+      // Stored as parsed, so the approved replay reads the current shape whatever the agent sent.
+      const parsed = parseNewRequest(content);
+      if (!parsed.success) throw parsed.error;
+      const payload = parsed.data;
       try {
         const group = await getAgentGroup(session.agent_group_id);
         if (!group) return notifyAgent(session, 'place_call refused: the agent group is unavailable.');
@@ -361,6 +497,7 @@ registerDeliveryAction(
           question: [
             `Call ${quoteForCard(payload.callee)} at ${quoteForCard(payload.to)}?`,
             `Requested by ${quoteForCard(group.name)}, on behalf of ${quoteForCard(payload.onBehalfOf)}, in ${quoteForCard(payload.language)}.`,
+            ...callChoices(payload),
             'Voice instructions:',
             fenceForCard(payload.instructions),
           ].join('\n'),

@@ -102,6 +102,22 @@ export interface PhoneJobMetadata {
 export const PHONE_CALL_STATUSES = ['answered', 'not_answered', 'failed'] as const;
 export const PHONE_OUTCOMES = ['achieved', 'declined', 'callback', 'no_human', 'other'] as const;
 export const PHONE_MAX_CALL_MS = 8 * 60_000;
+/** The shortest per-call cap a brief may ask for. */
+export const PHONE_MIN_CALL_S = 30;
+/** Who speaks first once the call is answered: the callee (a business says its name), or the agent at once. */
+export const PHONE_OPENINGS = ['callee_first', 'agent_first'] as const;
+/** What the agent does when voicemail answers. */
+export const PHONE_VOICEMAIL = ['hang_up', 'leave_message'] as const;
+/** How long a `callee_first` pickup may stay silent before the agent greets: default and bounds. */
+export const PHONE_SILENCE_MS = { default: 4000, min: 1000, max: 10_000 } as const;
+/** Longest voicemail message a brief may carry. */
+export const PHONE_VOICEMAIL_MAX_CHARS = 500;
+/** A call's cap on talk time after the callee answers: the brief's `maxDurationS`, never above PHONE_MAX_CALL_MS. */
+export function phoneCallCapMs(maxDurationS?: number): number {
+  return Math.min(PHONE_MAX_CALL_MS, (maxDurationS ?? Infinity) * 1000);
+}
+/** A Gemini preset voice id as voices.list returns them: lowercase, digits and hyphens (`en-us-techagent-4`, `kore`). */
+export const PHONE_VOICE_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 /** What the worker receives as job metadata. Nothing secret: agents-js logs the whole job on some paths. */
 export interface LiveKitJobMetadata {

@@ -39,6 +39,61 @@ describe('phone tools', () => {
     expect(JSON.parse(msg.content)).toEqual({ ...brief, action: 'place_call', requestId: msg.id });
   });
 
+  it('enqueues the per-call options, with the voice id normalized', async () => {
+    const options = {
+      voice: ' UK-UA-Advisor-2 ',
+      opening: 'agent_first',
+      voicemail: 'leave_message',
+      voicemailMessage: ' Привіт, передзвоню ввечері. ',
+      maxDurationS: 90,
+    };
+    expect((await placeCall.handler({ ...brief, ...options })).isError).not.toBe(true);
+    const [msg] = getUndeliveredMessages();
+    expect(JSON.parse(msg.content)).toEqual({
+      ...brief,
+      ...options,
+      voice: 'uk-ua-advisor-2',
+      voicemailMessage: 'Привіт, передзвоню ввечері.',
+      action: 'place_call',
+      requestId: msg.id,
+    });
+  });
+
+  it('rejects invalid per-call options before enqueuing a call', async () => {
+    for (const options of [
+      { voice: 'Tech Advisor 4' },
+      { opening: 'whoever' },
+      { silenceMs: 999 },
+      { silenceMs: 2000, opening: 'agent_first' },
+      { voicemail: 'leave_message' },
+      { voicemailMessage: 'Call back.' },
+      { voicemailMessage: 'x'.repeat(501), voicemail: 'leave_message' },
+      { maxDurationS: 481 },
+      { maxDurationS: '60' },
+    ]) {
+      expect((await placeCall.handler({ ...brief, ...options })).isError).toBe(true);
+    }
+    expect(getUndeliveredMessages()).toHaveLength(0);
+  });
+
+  it('passes the legacy goal / mayAccept / facts shape through for the host to turn into a prompt', async () => {
+    const { instructions: _instructions, ...metadata } = brief;
+    const legacy = { ...metadata, goal: 'Ask about hours', mayAccept: 'Any time', facts: 'Name Alex' };
+    expect((await placeCall.handler(legacy)).isError).not.toBe(true);
+    const [msg] = getUndeliveredMessages();
+    expect(JSON.parse(msg.content)).toEqual({ ...legacy, action: 'place_call', requestId: msg.id });
+    expect((await placeCall.handler({ ...metadata, goal: ' ' })).isError).toBe(true);
+  });
+
+  it('advertises the optional fields without the legacy ones', () => {
+    const schema = placeCall.tool.inputSchema as { properties: Record<string, unknown>; required: string[] };
+    expect(Object.keys(schema.properties)).toEqual(
+      expect.arrayContaining(['voice', 'opening', 'silenceMs', 'voicemail', 'voicemailMessage', 'maxDurationS']),
+    );
+    expect(Object.keys(schema.properties)).not.toContain('goal');
+    expect(schema.required.sort()).toEqual(['callee', 'instructions', 'language', 'onBehalfOf', 'to']);
+  });
+
   it('enqueues a nonempty answer for the named call', async () => {
     expect((await answerCall.handler({ callId: 'id', answer: 'Yes' })).isError).toBe(true);
     expect((await answerCall.handler({ callId: 'id', questionId: 'q1', answer: ' ' })).isError).toBe(true);

@@ -1,6 +1,6 @@
 /**
- * Outbound phone calls: a speech-to-speech agent (Gemini Live) phones a business for the owner and
- * works from a written brief. It is the fast half of LiveKit's subagent-delegation pattern: the
+ * Outbound phone calls: a speech-to-speech agent (Gemini Live) phones a business or a person for the
+ * owner and works from a written brief. It is the fast half of LiveKit's subagent-delegation pattern: the
  * model on the line never waits on the owner's agent, it asks through a non-blocking tool and
  * keeps the callee company until the answer arrives.
  *
@@ -23,18 +23,24 @@ import {
   PHONE_ASK_TIMEOUT_MS,
   PHONE_CALLEE_IDENTITY,
   PHONE_CALL_STATUSES,
-  PHONE_MAX_CALL_MS,
   PHONE_NUMBER_PATTERN,
+  PHONE_OPENINGS,
   PHONE_OUTCOMES,
+  PHONE_SILENCE_MS,
+  PHONE_VOICEMAIL,
+  phoneCallCapMs,
 } from './channels/voice-mode-protocol.js';
 
 const PHONE_DEV_AGENT_NAME = 'nanoclaw-phone-dev';
 const DEFAULT_PHONE_MODEL = 'gemini-4-live';
-const DEFAULT_PHONE_VOICE = 'Kore';
+/** Hey Dan lines' voice (LINE_DEFAULT_CHOICE in voice-mode-tts.ts), so a call sounds like the owner's assistant. */
+export const DEFAULT_PHONE_VOICE = 'en-us-techagent-4';
 // Native preset voices per call language; the rest use the default voice.
 const PHONE_VOICES: Record<string, string> = { 'es-ES': 'es-es-csagent-6' };
 const PHONE_RINGING_TIMEOUT_S = 40;
-const PHONE_SILENT_PICKUP_MS = 4000;
+const SILENT_PICKUP_GREETING =
+  'The call was answered but nobody has spoken. Say hello and introduce yourself as your instructions say.';
+const AGENT_FIRST_GREETING = 'The call was just answered. Greet them and introduce yourself as your instructions say.';
 // The trunk refused the number or our credentials: a retry cannot help, so these are failures, not "no answer".
 const BROKEN_DIAL_CODES = new Set([401, 403, 404, 407, 484]);
 
@@ -42,13 +48,25 @@ const BROKEN_DIAL_CODES = new Set([401, 403, 404, 407, 484]);
 export interface PhoneBrief {
   /** The number to dial, E.164. */
   to: string;
-  /** Who is being called, as the agent should think of them ("Restaurante El Cine, Los Cristianos"). */
+  /** Who is being called, as the agent should think of them ("Restaurante El Cine, Los Cristianos", "Sasha"). */
   callee: string;
   /** BCP-47 language of the call (`es-ES`). */
   language: string;
   /** Whose behalf the call is on; said in the AI disclosure. */
   onBehalfOf: string;
   instructions: string;
+  /** A Gemini preset voice id the host checked; absent: the language's native voice, else DEFAULT_PHONE_VOICE. */
+  voice?: string;
+  /** Absent: `callee_first`. */
+  opening?: (typeof PHONE_OPENINGS)[number];
+  /** `callee_first` only: how long a silent pickup waits before the agent greets. */
+  silenceMs?: number;
+  /** Absent: `hang_up`, which the agent's own instructions cover. */
+  voicemail?: (typeof PHONE_VOICEMAIL)[number];
+  /** With `leave_message`: what to say after the tone, in the call's language. */
+  voicemailMessage?: string;
+  /** Talk time after the answer, under the host's maximum. */
+  maxDurationS?: number;
 }
 
 interface PhoneOutcome {
@@ -76,10 +94,10 @@ interface PhoneDeps {
   model?: string;
   voice?: string;
   /**
-   * Places the call into `roomName` and resolves with the callee's identity once it is answered;
-   * rejects with a SipCallError when it is not. Absent when the callee is already in the room (a simulation).
+   * Places the call into `roomName` as PHONE_CALLEE_IDENTITY and resolves once it is answered; rejects with a
+   * SipCallError when it is not. Absent when the callee is already in the room (a simulation).
    */
-  dial?: (roomName: string) => Promise<string>;
+  dial?: (roomName: string) => Promise<void>;
   /** Puts a question to the owner's side; null when no answer came. */
   ask: (question: string, signal: AbortSignal) => Promise<string | null>;
   report: (report: PhoneReport) => Promise<void> | void;
@@ -87,11 +105,16 @@ interface PhoneDeps {
 }
 
 /** The callee's time zone from its number, for greetings and relative dates; mainland Spain otherwise. */
-export function venueTimeZone(to: string): string {
+export function calleeTimeZone(to: string): string {
   if (/^\+34[89]2[28]/.test(to)) return 'Atlantic/Canary';
   if (/^\+3512(92|95|96)/.test(to)) return 'Atlantic/Azores';
   if (to.startsWith('+351')) return 'Europe/Lisbon';
   return 'Europe/Madrid';
+}
+
+/** The voice a call speaks with: the brief's, then the worker's override, then the language's native preset. */
+export function phoneVoice(brief: Pick<PhoneBrief, 'voice' | 'language'>, override?: string): string {
+  return brief.voice ?? override ?? PHONE_VOICES[canonicalLanguage(brief.language) ?? ''] ?? DEFAULT_PHONE_VOICE;
 }
 
 /** The brief's language as a canonical BCP-47 tag (`es-es` becomes `es-ES`); undefined when it is not one. */
@@ -139,7 +162,7 @@ function keepOwnSpeechAcrossToolCalls(model: google.realtime.RealtimeModel): goo
 }
 
 export function phoneInstructions(brief: PhoneBrief, now = new Date()): string {
-  const timeZone = venueTimeZone(brief.to);
+  const timeZone = calleeTimeZone(brief.to);
   const today = now.toLocaleDateString('en-GB', {
     weekday: 'long',
     day: 'numeric',
@@ -148,15 +171,25 @@ export function phoneInstructions(brief: PhoneBrief, now = new Date()): string {
     timeZone,
   });
   const time = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone });
-  return [
+  const lines = [
     brief.instructions,
     '',
     `It is ${today}, ${time} local time.`,
     `Always say you are an AI assistant calling on behalf of ${brief.onBehalfOf}. Never pay or agree to a deposit, card guarantee or fee.`,
-  ].join('\n');
+  ];
+  // The approved message is the one voicemail hears; hang_up stays with the agent's own instructions.
+  if (brief.voicemail === 'leave_message')
+    lines.push(
+      `If voicemail answers, wait for the tone, say this message once, then call record_outcome with no_human and end_call:\n${brief.voicemailMessage}`,
+    );
+  return lines.join('\n');
 }
 
-/** The call: dial (unless the callee is already there), talk from the brief, report. Resolves when it is over. */
+/**
+ * The call: bring the voice up, dial (unless the callee is already there), talk from the brief, report. Resolves
+ * when it is over. Gemini connects while the phone rings, so the agent can speak the moment the callee answers; until
+ * then it hears nothing and is asked for nothing.
+ */
 export async function runPhoneCall(
   ctx: Pick<JobContext, 'connect' | 'room' | 'deleteRoom' | 'shutdown' | 'waitForParticipant' | 'addShutdownCallback'>,
   deps: PhoneDeps,
@@ -174,6 +207,7 @@ export async function runPhoneCall(
   });
   let deadline: NodeJS.Timeout | undefined;
   let silentPickup: NodeJS.Timeout | undefined;
+  let session: voice.AgentSession | undefined;
 
   const finish = (): Promise<void> => {
     endConversation();
@@ -190,6 +224,8 @@ export async function runPhoneCall(
       } catch (err) {
         log.warn('phone call: could not deliver final report after retry', { err });
       } finally {
+        // Up since before the dial: an unanswered call must not leave its Gemini session open.
+        await session?.close().catch((err: unknown) => log.warn('phone call: could not close the session', { err }));
         await ctx.deleteRoom().catch(() => undefined);
         ctx.shutdown('phone call ended');
       }
@@ -200,32 +236,7 @@ export async function runPhoneCall(
   try {
     await ctx.connect();
     if (finishing) return;
-    let identity: string | undefined;
-    if (deps.dial) {
-      try {
-        identity = await deps.dial(ctx.room.name!);
-      } catch (err) {
-        const sip = err instanceof SipCallError ? err : undefined;
-        const code = sip?.sipStatusCode;
-        if (code && !BROKEN_DIAL_CODES.has(code) && ((code >= 400 && code < 500) || (code >= 600 && code < 700)))
-          status = 'not_answered';
-        detail = sip && code ? `${code} ${sip.sipStatus ?? ''}`.trim() : (err as Error).message;
-        log.warn('phone call: not connected', { code });
-        return;
-      }
-    }
-    if (finishing) return;
-    deadline = setTimeout(() => {
-      log.warn('phone call: over its time limit; hanging up');
-      void finish();
-    }, PHONE_MAX_CALL_MS);
-
-    const callee = await ctx.waitForParticipant(identity);
-    if (finishing) return;
-    // agents-js closes the session only for some disconnect reasons; a dropped SIP leg must end the call too.
-    ctx.room.on(RoomEvent.ParticipantDisconnected, (participant) => {
-      if (participant.identity === callee.identity) void finish();
-    });
+    const identity = deps.dial ? PHONE_CALLEE_IDENTITY : undefined;
     const askAssistant = llm.tool({
       name: 'ask_assistant',
       description: `Ask ${brief.onBehalfOf}'s assistant something the task doesn't cover. The answer comes back to you; tell the person.`,
@@ -278,12 +289,12 @@ export async function runPhoneCall(
       },
     });
 
-    const session = new voice.AgentSession({
+    const live = new voice.AgentSession({
       llm: keepOwnSpeechAcrossToolCalls(
         new google.realtime.RealtimeModel({
           model: deps.model ?? DEFAULT_PHONE_MODEL,
           apiKey: deps.geminiKey,
-          voice: deps.voice ?? PHONE_VOICES[canonicalLanguage(brief.language) ?? ''] ?? DEFAULT_PHONE_VOICE,
+          voice: phoneVoice(brief, deps.voice),
           language: brief.language,
           // A short "okay" from the callee should not cut the voice off mid-sentence.
           realtimeInputConfig: {
@@ -300,43 +311,104 @@ export async function runPhoneCall(
         }),
       ),
     });
-    session.on(voice.AgentSessionEventTypes.ConversationItemAdded, ({ item }) => {
+    session = live;
+    live.on(voice.AgentSessionEventTypes.ConversationItemAdded, ({ item }) => {
       if (item.type !== 'message' || (item.role !== 'assistant' && item.role !== 'user')) return;
       const text = item.textContent?.trim();
       if (text) transcript.push({ role: item.role === 'assistant' ? 'agent' : 'callee', text });
     });
-    session.on(voice.AgentSessionEventTypes.Close, endConversation);
+    let sessionClosed = false;
+    let ringing = Boolean(deps.dial);
+    live.on(voice.AgentSessionEventTypes.Close, (event) => {
+      sessionClosed = true;
+      endConversation();
+      // A callee who declines leaves the room too; the dial's own error says how that call ended.
+      if (!ringing || finishing || event?.reason === voice.CloseReason.PARTICIPANT_DISCONNECTED) return;
+      // Gemini dropped while it rang: deleting the room hangs up before anyone answers to silence.
+      detail = 'the voice session closed before the call was answered';
+      log.warn('phone call: session closed while ringing');
+      void finish();
+    });
     let someoneSpoke = false;
-    session.on(voice.AgentSessionEventTypes.UserStateChanged, ({ newState }) => {
+    live.on(voice.AgentSessionEventTypes.UserStateChanged, ({ newState }) => {
       if (newState === 'speaking') someoneSpoke = true;
     });
-    session.on(voice.AgentSessionEventTypes.AgentStateChanged, ({ newState }) => {
+    live.on(voice.AgentSessionEventTypes.AgentStateChanged, ({ newState }) => {
       if (newState === 'speaking') someoneSpoke = true;
     });
-    status = 'answered';
-    await session.start({
+    // Ringback and carrier announcements on the SIP leg never reach Gemini: it hears the line once it is answered.
+    live.input.setAudioEnabled(false);
+    const starting = live.start({
       agent: new voice.Agent({
         instructions: phoneInstructions(brief),
         tools: [askAssistant, recordOutcome, endCall],
       }),
       room: ctx.room,
-      inputOptions: { participantIdentity: callee.identity },
+      inputOptions: { participantIdentity: identity },
       // The default follows the job and, on LiveKit Cloud, uploads the call and reads keys from process.env.
       record: false,
     });
-    if (finishing) return;
-    silentPickup = setTimeout(() => {
-      if (someoneSpoke || finishing) return;
+
+    if (deps.dial) {
+      // A voice that fails while it rings hangs up before anyone answers to silence.
+      starting.catch((err: unknown) => {
+        if (finishing) return;
+        status = 'failed';
+        detail = err instanceof Error ? err.message : 'Phone worker failed';
+        log.warn('phone call: session failed', { err });
+        void finish();
+      });
       try {
-        session.generateReply({
-          instructions:
-            'The call was answered but nobody has spoken. Say hello and introduce yourself as your instructions say.',
-        });
+        await deps.dial(ctx.room.name!);
+      } catch (err) {
+        if (finishing) return;
+        const sip = err instanceof SipCallError ? err : undefined;
+        const code = sip?.sipStatusCode;
+        if (code && !BROKEN_DIAL_CODES.has(code) && ((code >= 400 && code < 500) || (code >= 600 && code < 700)))
+          status = 'not_answered';
+        detail = sip && code ? `${code} ${sip.sipStatus ?? ''}`.trim() : (err as Error).message;
+        log.warn('phone call: not connected', { code });
+        return;
+      }
+      ringing = false;
+      if (finishing) return;
+      if (sessionClosed) {
+        detail = 'the voice session closed before the call was answered';
+        log.warn('phone call: session closed while ringing');
+        return;
+      }
+    }
+    status = 'answered';
+    deadline = setTimeout(() => {
+      log.warn('phone call: over its time limit; hanging up');
+      void finish();
+    }, phoneCallCapMs(brief.maxDurationS));
+    await starting;
+    if (finishing || sessionClosed) return;
+
+    // A callee who hangs up while the session is still starting never arrives here: stop waiting once it closes.
+    const callee = await Promise.race([ctx.waitForParticipant(identity), closed.then(() => undefined)]);
+    if (finishing || !callee) return;
+    // agents-js closes the session only for some disconnect reasons; a dropped SIP leg must end the call too.
+    ctx.room.on(RoomEvent.ParticipantDisconnected, (participant) => {
+      if (participant.identity === callee.identity) void finish();
+    });
+    if (!ctx.room.remoteParticipants.has(callee.identity)) return;
+    live.input.setAudioEnabled(true);
+    const greet = (instructions: string, what: string) => {
+      try {
+        live.generateReply({ instructions });
       } catch (err) {
         // A session already closing throws here, inside a timer, where it would kill the job before its report.
-        log.warn('phone call: could not greet a silent pickup', { err });
+        log.warn(`phone call: could not greet ${what}`, { err });
       }
-    }, PHONE_SILENT_PICKUP_MS);
+    };
+    if (brief.opening === 'agent_first') greet(AGENT_FIRST_GREETING, 'on pickup');
+    else
+      silentPickup = setTimeout(() => {
+        if (someoneSpoke || finishing) return;
+        greet(SILENT_PICKUP_GREETING, 'a silent pickup');
+      }, brief.silenceMs ?? PHONE_SILENCE_MS.default);
     await closed;
   } catch (err) {
     status = 'failed';
@@ -351,7 +423,7 @@ export async function runPhoneCall(
 export function sipDial(
   env: Record<string, string | undefined>,
   brief: PhoneBrief,
-): (roomName: string) => Promise<string> {
+): (roomName: string) => Promise<void> {
   return async (roomName) => {
     if (typeof brief.to !== 'string' || !PHONE_NUMBER_PATTERN.test(brief.to))
       throw new Error('Use an E.164 number with 8 to 15 digits');
@@ -367,11 +439,11 @@ export function sipDial(
         participantName: brief.callee,
         waitUntilAnswered: true,
         ringingTimeout: PHONE_RINGING_TIMEOUT_S,
-        maxCallDuration: PHONE_MAX_CALL_MS / 1000,
+        // A backstop only: the worker hangs up at the cap, counted from the answer; the trunk may count the ringing too.
+        maxCallDuration: phoneCallCapMs(brief.maxDurationS) / 1000 + PHONE_RINGING_TIMEOUT_S,
         krispEnabled: true,
       },
     );
-    return PHONE_CALLEE_IDENTITY;
   };
 }
 

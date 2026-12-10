@@ -344,7 +344,11 @@ export function createVoiceModeAdapter(config: VoiceModeConfig): VoiceModeChanne
   };
 
   const livekitConfig = { ...config.livekit, api: config.livekit.api ?? liveKitServerApi(config.livekit) };
-  const phoneCalls = new PhoneCalls(livekitConfig);
+  // Deferred like resolveLine: the catalog is declared below.
+  const phoneCalls = new PhoneCalls(
+    livekitConfig,
+    async (id) => (await catalog.lookup('gemini', id, { confirm: true })).status,
+  );
   const livekit = createLiveKitVoice(livekitConfig, {
     // Deferred: resolveCallLine needs the catalog, declared below.
     resolveLine: (platformId, options) => resolveCallLine(platformId, options),
