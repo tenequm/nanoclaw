@@ -1,8 +1,8 @@
 /**
- * Outbound phone calls: a speech-to-speech agent (Gemini Live) phones a business for the owner and
- * works from a written brief. It is the fast half of LiveKit's subagent-delegation pattern: the
- * model on the line never waits on the owner's agent, it asks through a non-blocking tool and
- * keeps the callee company until the answer arrives.
+ * Outbound phone calls: OpenAI GPT-Live, a full-duplex voice model, phones a business for the owner
+ * and works from a written brief. The voice model holds the conversation; what it delegates goes to
+ * a backend model that runs the tools (a question for the owner's agent, the outcome, hanging up)
+ * while the voice keeps talking.
  *
  * `runPhoneCall` is the call itself, given where the brief comes from and where questions and the
  * report go. Run as a program, this file is a stand-alone worker (`nanoclaw-phone-dev`) that takes
@@ -12,9 +12,9 @@
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { type JobContext, ServerOptions, cli, defineAgent, llm, voice } from '@livekit/agents';
-import * as google from '@livekit/agents-plugin-google';
-import { Behavior, FunctionResponseScheduling, StartSensitivity } from '@google/genai';
+import { type JobContext, ServerOptions, beta, cli, defineAgent, llm, voice } from '@livekit/agents';
+import * as openai from '@livekit/agents-plugin-openai';
+import * as silero from '@livekit/agents-plugin-silero';
 import { RoomEvent } from '@livekit/rtc-node';
 import { SipCallError, SipClient } from 'livekit-server-sdk';
 import { z } from 'zod';
@@ -29,12 +29,10 @@ import {
 } from './channels/voice-mode-protocol.js';
 
 const PHONE_DEV_AGENT_NAME = 'nanoclaw-phone-dev';
-const DEFAULT_PHONE_MODEL = 'gemini-4-live';
-const DEFAULT_PHONE_VOICE = 'Kore';
-// Native preset voices per call language; the rest use the default voice.
-const PHONE_VOICES: Record<string, string> = { 'es-ES': 'es-es-csagent-6' };
+const DEFAULT_PHONE_MODEL = 'gpt-live-1.1';
+const DEFAULT_PHONE_VOICE = 'marin';
+const PHONE_BACKEND_MODEL = 'gpt-6-luna';
 const PHONE_RINGING_TIMEOUT_S = 40;
-const PHONE_SILENT_PICKUP_MS = 4000;
 // The trunk refused the number or our credentials: a retry cannot help, so these are failures, not "no answer".
 const BROKEN_DIAL_CODES = new Set([401, 403, 404, 407, 484]);
 
@@ -48,6 +46,8 @@ export interface PhoneBrief {
   language: string;
   /** Whose behalf the call is on; said in the AI disclosure. */
   onBehalfOf: string;
+  /** A GPT-Live voice name; the default voice when absent. */
+  voice?: string;
   instructions: string;
 }
 
@@ -72,7 +72,7 @@ export interface PhoneReport {
 
 interface PhoneDeps {
   brief: PhoneBrief;
-  geminiKey: string;
+  openaiKey: string;
   model?: string;
   voice?: string;
   /**
@@ -94,48 +94,13 @@ export function venueTimeZone(to: string): string {
   return 'Europe/Madrid';
 }
 
-/** The brief's language as a canonical BCP-47 tag (`es-es` becomes `es-ES`); undefined when it is not one. */
-function canonicalLanguage(language: string): string | undefined {
+/** The brief's language in English ("es-ES" is "European Spanish"); the brief's own text when it is not a known language tag. */
+function languageName(language: string): string {
   try {
-    return Intl.getCanonicalLocales(language)[0];
+    return new Intl.DisplayNames('en', { type: 'language', fallback: 'none' }).of(language) ?? language;
   } catch {
-    return undefined;
+    return language;
   }
-}
-
-type GeminiSessionInternals = {
-  pendingToolCallIds: Set<string>;
-  startNewGeneration(): void;
-  handleInputSpeechStarted(): void;
-};
-
-/**
- * agents-plugin-google 1.11.1 ends a generation at each tool call and takes every generation Gemini then opens on its
- * own for the callee speaking (livekit/agents-js#2593), so a mid-sentence record_outcome or end_call cut the agent's
- * own sentence. While a tool call is pending, only Gemini's `interrupted` counts as the callee speaking.
- */
-function keepOwnSpeechAcrossToolCalls(model: google.realtime.RealtimeModel): google.realtime.RealtimeModel {
-  const openSession = model.session;
-  model.session = (...args) => {
-    const session = openSession.apply(model, args);
-    const internals = session as unknown as GeminiSessionInternals;
-    const startNewGeneration = internals.startNewGeneration;
-    const speechStarted = internals.handleInputSpeechStarted;
-    let ownTurn = false;
-    internals.startNewGeneration = () => {
-      ownTurn = internals.pendingToolCallIds.size > 0;
-      try {
-        startNewGeneration.call(session);
-      } finally {
-        ownTurn = false;
-      }
-    };
-    internals.handleInputSpeechStarted = () => {
-      if (!ownTurn) speechStarted.call(session);
-    };
-    return session;
-  };
-  return model;
 }
 
 export function phoneInstructions(brief: PhoneBrief, now = new Date()): string {
@@ -148,11 +113,52 @@ export function phoneInstructions(brief: PhoneBrief, now = new Date()): string {
     timeZone,
   });
   const time = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone });
+  // The three policy headings and the delegate lists are the shape OpenAI's GPT-Live prompting guide asks to keep.
   return [
     brief.instructions,
     '',
     `It is ${today}, ${time} local time.`,
+    `Speak ${languageName(brief.language)} unless the person asks to switch.`,
     `Always say you are an AI assistant calling on behalf of ${brief.onBehalfOf}. Never pay or agree to a deposit, card guarantee or fee.`,
+    '',
+    'Backchannel policy: Use moderate backchannels. Acknowledge naturally without competing with the main response.',
+    '',
+    'Interruption policy: Stop speaking when the person interrupts. Listen to what they say.',
+    '',
+    'Delegation policy:',
+    'Backend tools:',
+    `- Assistant: ask ${brief.onBehalfOf}'s assistant a question and get its answer.`,
+    '- Outcome: record the result of the call.',
+    '- Hang up: end the call.',
+    '',
+    'Delegate to the backend when:',
+    '- The person asks or offers something this prompt does not cover.',
+    '- The call is finished, or an answering machine or phone menu picked up: have the outcome recorded and the call ended.',
+    '',
+    'Do not delegate when:',
+    '- You can answer from this prompt or from an answer the backend already gave.',
+    '- You need a brief clarification to understand what the person said.',
+    '',
+    "Delegate to the backend before giving an answer that depends on the assistant's reply.",
+    'Do not guess the result while waiting.',
+  ].join('\n');
+}
+
+/** What the backend model does with the work the voice model delegates; the three sections follow OpenAI's backend prompt template. */
+function backendInstructions(brief: PhoneBrief): string {
+  return [
+    '## Voice conversation context',
+    `You are helping an assistant in a live phone call to ${brief.callee}. Transcripts can contain mistakes, unfinished phrases, and later corrections. Use the latest context. If a needed detail is still unclear, ask for that detail instead of guessing.`,
+    '',
+    '## Task instructions',
+    'The voice assistant was given this task:',
+    brief.instructions,
+    '',
+    'The person asks or offers something the task does not cover: call ask_assistant.',
+    'The call is finished, or an answering machine or phone menu picked up: call record_outcome, then end_call.',
+    '',
+    '## Return the result',
+    'Return the relevant facts and the next step in one or two short sentences the voice assistant can say. Report something as agreed only after the person confirmed it.',
   ].join('\n');
 }
 
@@ -173,12 +179,10 @@ export async function runPhoneCall(
     endConversation = resolve;
   });
   let deadline: NodeJS.Timeout | undefined;
-  let silentPickup: NodeJS.Timeout | undefined;
 
   const finish = (): Promise<void> => {
     endConversation();
     clearTimeout(deadline);
-    clearTimeout(silentPickup);
     return (finishing ??= (async () => {
       const result = { status, outcome, detail, transcript: [...transcript], durationMs: Date.now() - started };
       try {
@@ -228,15 +232,11 @@ export async function runPhoneCall(
     });
     const askAssistant = llm.tool({
       name: 'ask_assistant',
-      description: `Ask ${brief.onBehalfOf}'s assistant something the task doesn't cover. The answer comes back to you; tell the person.`,
+      description: `Ask ${brief.onBehalfOf}'s assistant something the task doesn't cover. Returns the answer.`,
       parameters: z.object({
         question: z.string().describe('The question in English, with the options the person offered.'),
       }),
-      onDuplicate: 'reject',
-      execute: async ({ question }, { ctx: run, abortSignal }) => {
-        await run.update(
-          'The question was sent. Tell the person you are checking and ask them to hold a moment. Do not guess the answer.',
-        );
+      execute: async ({ question }, { abortSignal }) => {
         const answer = await deps
           .ask(question, AbortSignal.any([abortSignal, AbortSignal.timeout(PHONE_ASK_TIMEOUT_MS)]))
           .catch((err: unknown) => {
@@ -263,42 +263,19 @@ export async function runPhoneCall(
       }),
       execute: async (result) => {
         outcome = result;
-        // SILENT: Gemini takes the result without speaking again.
-        return new llm.ToolResult(undefined, { replyRequired: false });
-      },
-    });
-
-    const endCall = llm.tool({
-      name: 'end_call',
-      description: 'Hang up after you said goodbye.',
-      parameters: z.object({}),
-      execute: async (_args, { ctx: run }) => {
-        run.speechHandle.addDoneCallback(() => void finish());
-        return new llm.ToolResult(undefined, { replyRequired: false });
+        return 'Recorded.';
       },
     });
 
     const session = new voice.AgentSession({
-      llm: keepOwnSpeechAcrossToolCalls(
-        new google.realtime.RealtimeModel({
-          model: deps.model ?? DEFAULT_PHONE_MODEL,
-          apiKey: deps.geminiKey,
-          voice: deps.voice ?? PHONE_VOICES[canonicalLanguage(brief.language) ?? ''] ?? DEFAULT_PHONE_VOICE,
-          language: brief.language,
-          // A short "okay" from the callee should not cut the voice off mid-sentence.
-          realtimeInputConfig: {
-            automaticActivityDetection: {
-              startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_LOW,
-              prefixPaddingMs: 300,
-            },
-          },
-          // The plugin defaults to NON_BLOCKING only for some models, and Gemini ignores response scheduling
-          // (SILENT for record_outcome and end_call) on BLOCKING tools; pin it for VOICE_MODE_PHONE_MODEL overrides.
-          toolBehavior: Behavior.NON_BLOCKING,
-          // The assistant's answer is spoken once the voice has finished its current sentence.
-          toolResponseScheduling: FunctionResponseScheduling.WHEN_IDLE,
-        }),
-      ),
+      llm: new openai.realtime.GPTLiveModel({
+        model: deps.model || DEFAULT_PHONE_MODEL,
+        voice: brief.voice || deps.voice || DEFAULT_PHONE_VOICE,
+        apiKey: deps.openaiKey,
+        responsesOptions: { model: PHONE_BACKEND_MODEL, instructions: backendInstructions(brief) },
+      }),
+      // LiveKit's GPT-Live docs: barge-in needs an explicit VAD, as the session drops its default one for a duplex model.
+      vad: await silero.VAD.load(),
     });
     session.on(voice.AgentSessionEventTypes.ConversationItemAdded, ({ item }) => {
       if (item.type !== 'message' || (item.role !== 'assistant' && item.role !== 'user')) return;
@@ -306,18 +283,12 @@ export async function runPhoneCall(
       if (text) transcript.push({ role: item.role === 'assistant' ? 'agent' : 'callee', text });
     });
     session.on(voice.AgentSessionEventTypes.Close, endConversation);
-    let someoneSpoke = false;
-    session.on(voice.AgentSessionEventTypes.UserStateChanged, ({ newState }) => {
-      if (newState === 'speaking') someoneSpoke = true;
-    });
-    session.on(voice.AgentSessionEventTypes.AgentStateChanged, ({ newState }) => {
-      if (newState === 'speaking') someoneSpoke = true;
-    });
     status = 'answered';
     await session.start({
       agent: new voice.Agent({
         instructions: phoneInstructions(brief),
-        tools: [askAssistant, recordOutcome, endCall],
+        // finish() already deletes the room, after the report.
+        tools: [askAssistant, recordOutcome, beta.createEndCallTool({ deleteRoom: false })],
       }),
       room: ctx.room,
       inputOptions: { participantIdentity: callee.identity },
@@ -325,18 +296,6 @@ export async function runPhoneCall(
       record: false,
     });
     if (finishing) return;
-    silentPickup = setTimeout(() => {
-      if (someoneSpoke || finishing) return;
-      try {
-        session.generateReply({
-          instructions:
-            'The call was answered but nobody has spoken. Say hello and introduce yourself as your instructions say.',
-        });
-      } catch (err) {
-        // A session already closing throws here, inside a timer, where it would kill the job before its report.
-        log.warn('phone call: could not greet a silent pickup', { err });
-      }
-    }, PHONE_SILENT_PICKUP_MS);
     await closed;
   } catch (err) {
     status = 'failed';
@@ -389,16 +348,16 @@ export default defineAgent({
   entry: async (ctx: JobContext) => {
     const sim = ctx.simulationContext();
     const job = (sim ? sim.userdata() : JSON.parse(ctx.job.metadata || '{}')) as DevJob;
-    const geminiKey = process.env.VOICE_MODE_GEMINI_API_KEY;
-    if (!job.brief || !geminiKey) {
-      console.warn('phone call: no brief in the job, or VOICE_MODE_GEMINI_API_KEY is unset');
+    const openaiKey = process.env.OPENAI_API_KEY;
+    if (!job.brief || !openaiKey) {
+      console.warn('phone call: no brief in the job, or OPENAI_API_KEY is unset');
       ctx.shutdown('nothing to call about');
       return;
     }
     const brief = job.brief;
     await runPhoneCall(ctx, {
       brief,
-      geminiKey,
+      openaiKey,
       model: process.env.VOICE_MODE_PHONE_MODEL,
       voice: process.env.VOICE_MODE_PHONE_VOICE,
       dial: sim ? undefined : sipDial(process.env, brief),

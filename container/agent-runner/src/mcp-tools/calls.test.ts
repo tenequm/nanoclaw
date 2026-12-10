@@ -39,6 +39,13 @@ describe('phone tools', () => {
     expect(JSON.parse(msg.content)).toEqual({ ...brief, action: 'place_call', requestId: msg.id });
   });
 
+  it('passes a listed voice through and rejects any other', async () => {
+    expect((await placeCall.handler({ ...brief, voice: 'Kore' })).isError).toBe(true);
+    expect(getUndeliveredMessages()).toHaveLength(0);
+    expect((await placeCall.handler({ ...brief, voice: 'luciernaga' })).isError).not.toBe(true);
+    expect(JSON.parse(getUndeliveredMessages()[0].content)).toMatchObject({ voice: 'luciernaga' });
+  });
+
   it('enqueues a nonempty answer for the named call', async () => {
     expect((await answerCall.handler({ callId: 'id', answer: 'Yes' })).isError).toBe(true);
     expect((await answerCall.handler({ callId: 'id', questionId: 'q1', answer: ' ' })).isError).toBe(true);

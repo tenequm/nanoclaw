@@ -23,6 +23,7 @@ import {
   PHONE_CALLEE_IDENTITY,
   PHONE_CALL_STATUSES,
   PHONE_OUTCOMES,
+  PHONE_VOICES,
   liveKitCallSecret,
   type PhoneJobMetadata,
 } from '../../channels/voice-mode-protocol.js';
@@ -57,6 +58,7 @@ const placeRequest = z.object({
   callee: textField(256),
   onBehalfOf: textField(256),
   language: textField(64),
+  voice: z.enum(PHONE_VOICES).optional(),
   instructions: z.string().max(1500).regex(/\S/, 'Write a nonempty voice prompt'),
 });
 const answerRequest = z.object({ callId: textField(128), questionId: textField(128), answer: textField(2000) });
@@ -360,7 +362,7 @@ registerDeliveryAction(
           title: 'Approve outbound phone call',
           question: [
             `Call ${quoteForCard(payload.callee)} at ${quoteForCard(payload.to)}?`,
-            `Requested by ${quoteForCard(group.name)}, on behalf of ${quoteForCard(payload.onBehalfOf)}, in ${quoteForCard(payload.language)}.`,
+            `Requested by ${quoteForCard(group.name)}, on behalf of ${quoteForCard(payload.onBehalfOf)}, in ${quoteForCard(payload.language)}, ${payload.voice ? `voice ${quoteForCard(payload.voice)}` : 'default voice'}.`,
             'Voice instructions:',
             fenceForCard(payload.instructions),
           ].join('\n'),

@@ -44,6 +44,9 @@ importers:
       '@livekit/agents-plugin-google':
         specifier: 1.11.1
         version: 1.11.1(@livekit/agents@1.11.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.3)(ws@8.22.1)(zod@4.6.5)
+      '@livekit/agents-plugin-openai':
+        specifier: 1.11.1
+        version: 1.11.1(@livekit/agents@1.11.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.3)(zod@4.6.5)
       '@livekit/agents-plugin-silero':
         specifier: 1.11.1
         version: 1.11.1(@livekit/agents@1.11.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.3)
@@ -621,6 +624,13 @@ packages:
     peerDependencies:
       '@livekit/agents': 1.11.1
       '@livekit/rtc-node': ^1.2.2
+
+  '@livekit/agents-plugin-openai@1.11.1':
+    resolution: {integrity: sha512-nV1oKigl3OVNXJvUzjK4L5BO4I9PZu6E7BV01UHg767SBMHjS/IxhO7NrnWAbPm4ff5XwTIItSYQVGN7EiwpeQ==}
+    peerDependencies:
+      '@livekit/agents': 1.11.1
+      '@livekit/rtc-node': ^1.2.2
+      zod: ^3.25.76 || ^4.1.8
 
   '@livekit/agents-plugin-silero@1.11.1':
     resolution: {integrity: sha512-PqEKi5m65MNuhybrVx1QMTIFjgTTHlw7bGJkV1IZPcX+5GKaUq48iGgX+pV9vbdM5DXaXI36VYmu0PfiW+S+Pg==}
@@ -3158,6 +3168,20 @@ snapshots:
       - utf-8-validate
       - ws
       - zod
+
+  '@livekit/agents-plugin-openai@1.11.1(@livekit/agents@1.11.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.3)(zod@4.6.5)':
+    dependencies:
+      '@livekit/agents': 1.11.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5)
+      '@livekit/rtc-node': 1.2.3
+      openai: 6.49.0(ws@8.22.1)(zod@4.6.5)
+      ws: 8.22.1
+      zod: 4.6.5
+    transitivePeerDependencies:
+      - '@aws-sdk/credential-provider-node'
+      - '@smithy/hash-node'
+      - '@smithy/signature-v4'
+      - bufferutil
+      - utf-8-validate
 
   '@livekit/agents-plugin-silero@1.11.1(@livekit/agents@1.11.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.3)':
     dependencies:

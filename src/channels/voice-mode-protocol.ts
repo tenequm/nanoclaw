@@ -102,6 +102,39 @@ export interface PhoneJobMetadata {
 export const PHONE_CALL_STATUSES = ['answered', 'not_answered', 'failed'] as const;
 export const PHONE_OUTCOMES = ['achieved', 'declined', 'callback', 'no_human', 'other'] as const;
 export const PHONE_MAX_CALL_MS = 8 * 60_000;
+/** GPT-Live's voices (OpenAI's voice table plus marin and cedar); an unknown name would fail the call only after pickup. */
+export const PHONE_VOICES = [
+  'marin',
+  'cedar',
+  'gleam',
+  'meridian',
+  'halo',
+  'vesper',
+  'willow',
+  'stone',
+  'pearl',
+  'quartz',
+  'ripple',
+  'delta',
+  'cinder',
+  'beacon',
+  'luciernaga',
+  'destello',
+  'calandria',
+  'compas',
+  'hornero',
+  'bossa',
+  'tempo',
+  'brise',
+  'sillage',
+  'nuri',
+  'juni',
+  'flitz',
+  'nira',
+  'harema',
+  'shida',
+  'noeul',
+] as const;
 
 /** What the worker receives as job metadata. Nothing secret: agents-js logs the whole job on some paths. */
 export interface LiveKitJobMetadata {

@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as registry from '../../channels/channel-registry.js';
 import type { LiveKitServerApi } from '../../channels/voice-mode-livekit.js';
-import { liveKitCallSecret, LIVEKIT_PROTOCOL_VERSION } from '../../channels/voice-mode-protocol.js';
+import { liveKitCallSecret, LIVEKIT_PROTOCOL_VERSION, PHONE_VOICES } from '../../channels/voice-mode-protocol.js';
 import { createVoiceModeAdapter, type VoiceModeChannelAdapter } from '../../channels/voice-mode.js';
 import * as groups from '../../db/agent-groups.js';
 import { getDeliveryAction } from '../../delivery.js';
@@ -459,18 +461,32 @@ describe('outbound phone actions and worker routes', () => {
     const fields = {
       onBehalfOf: 'Alex `K`',
       language: 'es-ES',
+      voice: 'luciernaga',
       instructions: '  Book a table for two.\nUse the name `Alex`.  ',
     };
     await request(fields);
     const [card] = await cards();
     const shown = { ...brief, ...fields };
-    for (const key of ['to', 'callee', 'onBehalfOf', 'language'] as const)
+    for (const key of ['to', 'callee', 'onBehalfOf', 'language', 'voice'] as const)
       expect(card.question).toContain(quoteForCard(shown[key]));
     expect(card.question).toContain(fenceForCard(fields.instructions));
     expect(card.question).toContain(quoteForCard('Owner agent'));
     expect(Object.keys(JSON.parse(card.payload)).sort()).toEqual([...Object.keys(shown), 'requestId'].sort());
     await click(card.approval_id);
     expect((await post('brief', lastDispatch().id)).json()).toEqual(shown);
+  });
+
+  it('refuses a voice GPT-Live does not have, and shows an absent one as the default', async () => {
+    await request({ voice: 'Kore' });
+    expect(approvals.notifyAgent).toHaveBeenCalledWith(
+      expect.objectContaining(session),
+      expect.stringContaining('invalid voice'),
+    );
+    expect(await cards()).toHaveLength(0);
+    await request();
+    const [card] = await cards();
+    expect(card.question).toContain(', default voice.');
+    expect(JSON.parse(card.payload)).not.toHaveProperty('voice');
   });
 
   it('refuses a prompt whose fenced text would overflow the card', async () => {
@@ -530,6 +546,13 @@ describe('outbound phone actions and worker routes', () => {
     await place();
     expect(api.createDispatch).toHaveBeenCalledTimes(2);
   });
+});
+
+it('keeps the place_call tool voice list identical to the host list', () => {
+  const toolSrc = fs.readFileSync(path.join(process.cwd(), 'container/agent-runner/src/mcp-tools/calls.ts'), 'utf8');
+  const copied = toolSrc.match(/const VOICES = \[([^\]]*)\] as const/)?.[1];
+  expect(copied).toBeDefined();
+  expect(copied!.match(/'[a-z]+'/g)?.map((name) => name.slice(1, -1))).toEqual([...PHONE_VOICES]);
 });
 
 it('admits only the agent groups listed in PHONE_CALL_AGENT_GROUPS', () => {
