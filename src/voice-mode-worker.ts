@@ -6549,7 +6549,12 @@ export async function publishCallTracks(ctx: CallJob, meta: LiveKitJobMetadata):
   };
 }
 
-const PHONE_ENV_KEYS = ['VOICE_MODE_PHONE_TRUNK_ID', 'VOICE_MODE_PHONE_MODEL', 'VOICE_MODE_PHONE_VOICE'];
+const PHONE_ENV_KEYS = [
+  'VOICE_MODE_PHONE_TRUNK_ID',
+  'VOICE_MODE_PHONE_MODEL',
+  'VOICE_MODE_PHONE_VOICE',
+  'OPENAI_API_KEY',
+];
 
 function defaultDeps(): RunCallDeps {
   const env = (callEnv ??= workerEnv([
@@ -6595,9 +6600,10 @@ async function runPhoneJob(
   ctx: CallJob,
   host: HostLink,
   { env, log }: RunCallDeps,
-  geminiKey: string,
   abandon: (reason: string) => Promise<void>,
 ): Promise<void> {
+  const openaiKey = env.OPENAI_API_KEY;
+  if (!openaiKey) return abandon('OPENAI_API_KEY is not set for the worker');
   const report = async (result: PhoneReport) => {
     const res = await host.post('phone/report', { ...result });
     if (!res.ok) throw new Error(`host refused the phone report (${res.status})`);
@@ -6625,7 +6631,7 @@ async function runPhoneJob(
     const { runPhoneCall, sipDial } = await import('./voice-mode-phone.js');
     await runPhoneCall(ctx, {
       brief,
-      geminiKey,
+      openaiKey,
       model: env.VOICE_MODE_PHONE_MODEL,
       voice: env.VOICE_MODE_PHONE_VOICE,
       dial: sipDial(env, brief),
@@ -6697,10 +6703,10 @@ export async function runCall(ctx: CallJob, deps: RunCallDeps = defaultDeps()): 
     await sleep(MISMATCH_NOTICE_MS);
     return abandon(reason);
   }
+  if (header.phone && !header.agentName) return abandon('phone job has no agent name');
+  if (header.phone) return runPhoneJob(ctx, host, deps, abandon);
   const geminiKey = deps.env.VOICE_MODE_GEMINI_API_KEY;
   if (!geminiKey) return abandon('VOICE_MODE_GEMINI_API_KEY is not set for the worker');
-  if (header.phone && !header.agentName) return abandon('phone job has no agent name');
-  if (header.phone) return runPhoneJob(ctx, host, deps, geminiKey, abandon);
   const meta = header.call;
   if (!meta) return abandon('voice-mode worker: job metadata is not a NanoClaw voice call of this version');
   const providerKeys = providerKeysFrom(deps.env);

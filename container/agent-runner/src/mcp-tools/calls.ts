@@ -5,6 +5,40 @@ import { writeMessageOut } from '../db/messages-out.js';
 import { registerTools } from './server.js';
 import type { McpToolDefinition } from './types.js';
 
+// The host's PHONE_VOICES; it refuses any other name.
+const VOICES = [
+  'marin',
+  'cedar',
+  'gleam',
+  'meridian',
+  'halo',
+  'vesper',
+  'willow',
+  'stone',
+  'pearl',
+  'quartz',
+  'ripple',
+  'delta',
+  'cinder',
+  'beacon',
+  'luciernaga',
+  'destello',
+  'calandria',
+  'compas',
+  'hornero',
+  'bossa',
+  'tempo',
+  'brise',
+  'sillage',
+  'nuri',
+  'juni',
+  'flitz',
+  'nira',
+  'harema',
+  'shida',
+  'noeul',
+] as const;
+
 const brief = z.object({
   to: z
     .string()
@@ -16,7 +50,15 @@ const brief = z.object({
     .trim()
     .min(1)
     .max(64)
-    .describe("The callee's language as a BCP-47 tag with region: es-ES for Spain, pt-PT for Portugal"),
+    .describe(
+      'The language the voice speaks, as a BCP-47 tag with region: en-GB, es-ES for Spain, pt-PT for Portugal. The host tells the voice to speak it.',
+    ),
+  voice: z
+    .enum(VOICES)
+    .optional()
+    .describe(
+      'Optional. Leave out for marin, the default, which speaks every language. Set it only when the owner asks for another voice. Spanish: luciernaga (Mexican, female), destello (Mexican, male), calandria, compas, hornero (Argentine). Portuguese: bossa, tempo (Brazilian). English: cedar, gleam, meridian (North American), halo, vesper (British), willow, stone (Irish), pearl, quartz, ripple (Australian). French: brise, sillage. German: nuri, juni, flitz.',
+    ),
   onBehalfOf: z
     .string()
     .trim()
@@ -28,7 +70,7 @@ const brief = z.object({
     .max(1500)
     .regex(/\S/, 'Write a nonempty voice prompt')
     .describe(
-      "The voice model's full system prompt, written as the phone-calls skill says. The host appends the local time, AI disclosure and payment rule.",
+      "The voice model's full system prompt, written as the phone-calls skill says. The host appends the local time, the language line, AI disclosure and payment rule.",
     ),
 });
 const reply = z.object({
@@ -54,7 +96,7 @@ export const placeCall: McpToolDefinition = {
   tool: {
     name: 'place_call',
     description:
-      'Tell the owner what you are about to do and call this tool. The owner approves each call on a card. Load the phone-calls skill first and write the system prompt for the separate voice model as it says. Never include payment details. The result and transcript arrive later as a phone-call message. Mid-call you may receive a question: use answer_call within the deadline in the question.',
+      'Tell the owner what you are about to do and call this tool. The owner approves each call on a card. Load the phone-calls skill first and write the system prompt for the separate voice model as it says. Set the spoken language with `language` and, only if the owner wants one, a voice with `voice`. Never include payment details. The result and transcript arrive later as a phone-call message. Mid-call you may receive a question: use answer_call within the deadline in the question.',
     inputSchema: z.toJSONSchema(brief) as McpToolDefinition['tool']['inputSchema'],
   },
   async handler(args) {

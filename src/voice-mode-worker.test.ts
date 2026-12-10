@@ -742,6 +742,7 @@ describe('job metadata', () => {
       VOICE_MODE_PHONE_TRUNK_ID: 'trunk',
       VOICE_MODE_PHONE_MODEL: 'model',
       VOICE_MODE_PHONE_VOICE: 'voice',
+      VOICE_MODE_GEMINI_API_KEY: '',
     };
     const fetchImpl = vi.fn<typeof fetch>(async (url) => {
       if (String(url).endsWith('/brief')) return Response.json(brief);
@@ -764,7 +765,7 @@ describe('job metadata', () => {
       await runCall(ctx, worker);
       expect(run).toHaveBeenCalledWith(
         ctx,
-        expect.objectContaining({ brief, model: 'model', voice: 'voice', geminiKey: ENV.VOICE_MODE_GEMINI_API_KEY }),
+        expect.objectContaining({ brief, model: 'model', voice: 'voice', openaiKey: 'openai-key' }),
       );
       expect(dial).toHaveBeenCalledWith(env, brief);
       expect(worker.publishTracks).not.toHaveBeenCalled();
@@ -781,7 +782,7 @@ describe('job metadata', () => {
     }
   });
 
-  it.each(['version', 'VOICE_MODE_GEMINI_API_KEY', 'LIVEKIT_API_SECRET'])(
+  it.each(['version', 'OPENAI_API_KEY', 'LIVEKIT_API_SECRET'])(
     'abandons a phone job immediately on %s failure',
     async (failure) => {
       const { ctx, job } = fakeJob({
@@ -1106,6 +1107,7 @@ function fakeVoice(
 
 const ENV = {
   VOICE_MODE_GEMINI_API_KEY: 'gk-test',
+  OPENAI_API_KEY: 'openai-key',
   LIVEKIT_API_SECRET: 'lk-secret',
   LIVEKIT_HOST_URL: 'http://127.0.0.1:3555',
 };

@@ -1,6 +1,5 @@
 import { EventEmitter } from 'node:events';
 
-import { Behavior } from '@google/genai';
 import { voice } from '@livekit/agents';
 import { RoomEvent } from '@livekit/rtc-node';
 import { SipCallError, SipClient } from 'livekit-server-sdk';
@@ -8,16 +7,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { phoneInstructions, runPhoneCall, sipDial, venueTimeZone, type PhoneReport } from './voice-mode-phone.js';
 
-const session = Object.assign(new EventEmitter(), { start: vi.fn(), generateReply: vi.fn() });
-const agentOptions: { tools: Array<{ name: string; execute: (args: object, run: never) => Promise<unknown> }> }[] = [];
-const modelOptions: { voice?: string; toolBehavior?: Behavior }[] = [];
-const sessionOptions: { llm: { session(): GeminiSession } }[] = [];
-type GeminiSession = {
-  pendingToolCallIds: Set<string>;
-  speechStarts: number;
-  startNewGeneration(): void;
-  handleInputSpeechStarted(): void;
-};
+const session = Object.assign(new EventEmitter(), { start: vi.fn() });
+const agentOptions: { tools: Array<{ name?: string; execute?: (args: object, run: never) => Promise<unknown> }> }[] =
+  [];
+const modelOptions: { model?: string; voice?: string; responsesOptions?: { model?: string; instructions?: string } }[] =
+  [];
 vi.mock('@livekit/agents', async (importOriginal) => {
   const agents = await importOriginal<typeof import('@livekit/agents')>();
   return {
@@ -30,36 +24,23 @@ vi.mock('@livekit/agents', async (importOriginal) => {
         }
       },
       AgentSession: class {
-        constructor(options: (typeof sessionOptions)[number]) {
-          sessionOptions.push(options);
+        constructor() {
           return session;
         }
       },
     },
   };
 });
-vi.mock('@livekit/agents-plugin-google', () => ({
+vi.mock('@livekit/agents-plugin-openai', () => ({
   realtime: {
-    RealtimeModel: class {
+    GPTLiveModel: class {
       constructor(options: (typeof modelOptions)[number]) {
         modelOptions.push(options);
-      }
-      // The plugin's RealtimeSession internals that keepOwnSpeechAcrossToolCalls patches.
-      session(): GeminiSession {
-        return {
-          pendingToolCallIds: new Set(),
-          speechStarts: 0,
-          startNewGeneration() {
-            this.handleInputSpeechStarted();
-          },
-          handleInputSpeechStarted() {
-            this.speechStarts++;
-          },
-        };
       }
     },
   },
 }));
+vi.mock('@livekit/agents-plugin-silero', () => ({ VAD: { load: vi.fn().mockResolvedValue({}) } }));
 
 const brief = {
   to: '+12025550123',
@@ -80,7 +61,7 @@ function setup() {
   const ctx = job as unknown as Parameters<typeof runPhoneCall>[0];
   const deps = {
     brief,
-    geminiKey: 'test',
+    openaiKey: 'test',
     ask: vi.fn(),
     report: vi.fn<(result: PhoneReport) => Promise<void>>().mockResolvedValue(undefined),
     log: { info: vi.fn(), warn: vi.fn() },
@@ -92,10 +73,8 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
   session.removeAllListeners();
   session.start.mockReset();
-  session.generateReply.mockClear();
   agentOptions.length = 0;
   modelOptions.length = 0;
-  sessionOptions.length = 0;
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
@@ -119,25 +98,6 @@ it.each([
   expect(job.deleteRoom).toHaveBeenCalledBefore(job.shutdown);
 });
 
-it.each([voice.AgentSessionEventTypes.UserStateChanged, voice.AgentSessionEventTypes.AgentStateChanged, null])(
-  'greets a silent pickup only when neither party spoke during startup (%s)',
-  async (event) => {
-    const { ctx, deps, job } = setup();
-    session.start.mockImplementationOnce(async () => {
-      if (event) session.emit(event, { newState: 'speaking' });
-    });
-    const running = runPhoneCall(ctx, deps);
-    await vi.advanceTimersByTimeAsync(4000);
-    expect(session.generateReply).toHaveBeenCalledTimes(event ? 0 : 1);
-    session.emit(voice.AgentSessionEventTypes.Close);
-    await running;
-    expect(deps.report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: 'answered' }));
-    expect(job.deleteRoom).toHaveBeenCalledOnce();
-    expect(job.shutdown).toHaveBeenCalledOnce();
-    expect(vi.getTimerCount()).toBe(0);
-  },
-);
-
 it('ends the call when the callee leaves for a reason agents-js does not close on', async () => {
   const { ctx, deps, job } = setup();
   const running = runPhoneCall(ctx, deps);
@@ -150,20 +110,6 @@ it('ends the call when the callee leaves for a reason agents-js does not close o
   expect(deps.report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: 'answered' }));
   expect(job.deleteRoom).toHaveBeenCalledOnce();
   expect(vi.getTimerCount()).toBe(0);
-});
-
-it('survives a silent-pickup greeting on a session that is already closing', async () => {
-  const { ctx, deps, job } = setup();
-  session.generateReply.mockImplementationOnce(() => {
-    throw new Error('AgentSession is closing, cannot use generateReply()');
-  });
-  const running = runPhoneCall(ctx, deps);
-  await vi.advanceTimersByTimeAsync(4000);
-  expect(deps.log.warn).toHaveBeenCalledWith('phone call: could not greet a silent pickup', expect.anything());
-  session.emit(voice.AgentSessionEventTypes.Close);
-  await running;
-  expect(deps.report).toHaveBeenCalledOnce();
-  expect(job.shutdown).toHaveBeenCalledOnce();
 });
 
 it('starts the session with recording off, so no cloud tracer needs keys from process.env', async () => {
@@ -240,14 +186,19 @@ it('refuses invalid dev worker destinations before contacting the SIP client', a
   expect(create).not.toHaveBeenCalled();
 });
 
-it('preserves the approved instructions and appends only the two footer lines', () => {
+it('keeps the approved instructions first and appends the date, the disclosure and the three policies', () => {
   const instructions = '  Ask about hours.\nUse the side entrance.  ';
   const text = phoneInstructions({ ...brief, instructions, to: '+34922000000' }, new Date('2026-12-09T20:00:00Z'));
-  expect(text).toBe(
-    instructions +
-      '\n\nIt is Wednesday, 9 December 2026, 20:00 local time.\n' +
-      'Always say you are an AI assistant calling on behalf of Alex. Never pay or agree to a deposit, card guarantee or fee.',
-  );
+  expect(
+    text.startsWith(
+      instructions +
+        '\n\nIt is Wednesday, 9 December 2026, 20:00 local time.\n' +
+        'Speak English unless the person asks to switch.\n' +
+        'Always say you are an AI assistant calling on behalf of Alex. Never pay or agree to a deposit, card guarantee or fee.\n',
+    ),
+  ).toBe(true);
+  for (const heading of ['Backchannel policy:', 'Interruption policy:', 'Delegation policy:'])
+    expect(text).toContain(`\n\n${heading}`);
 });
 
 it.each([
@@ -261,55 +212,45 @@ it.each([
   expect(venueTimeZone(to)).toBe(zone);
 });
 
-it('hangs up on end_call only once the goodbye has played, with the recorded outcome', async () => {
+it('reports the recorded outcome once the session closes', async () => {
   const { ctx, deps, job } = setup();
   const running = runPhoneCall(ctx, deps);
   await vi.advanceTimersByTimeAsync(0);
-  const tools = new Map(agentOptions[0].tools.map((tool) => [tool.name, tool]));
   const outcome = { status: 'achieved', summary: 'Booked' };
-  const done: Array<() => void> = [];
-  const run = { ctx: { speechHandle: { addDoneCallback: (cb: () => void) => done.push(cb) } } };
-  for (const name of ['record_outcome', 'end_call'])
-    expect(await tools.get(name)!.execute(name === 'end_call' ? {} : outcome, run as never)).toMatchObject({
-      replyRequired: false,
-    });
-  await vi.advanceTimersByTimeAsync(0);
+  const record = agentOptions[0].tools.find((tool) => tool.name === 'record_outcome')!;
+  await record.execute!(outcome, {} as never);
   expect(deps.report).not.toHaveBeenCalled();
-  done.forEach((cb) => cb());
+  session.emit(voice.AgentSessionEventTypes.Close);
   await running;
   expect(deps.report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: 'answered', outcome }));
   expect(job.deleteRoom).toHaveBeenCalledOnce();
 });
 
-it('treats a generation Gemini opens while a tool call is pending as its own speech, not a barge-in', async () => {
+it.each([
+  ['luciernaga', 'env-voice', 'luciernaga'],
+  [undefined, 'env-voice', 'env-voice'],
+])('prefers the brief voice %s over the worker default %s', async (briefVoice, workerVoice, expected) => {
   const { ctx, deps } = setup();
-  const running = runPhoneCall(ctx, deps);
+  const running = runPhoneCall(ctx, { ...deps, voice: workerVoice, brief: { ...brief, voice: briefVoice } });
   await vi.advanceTimersByTimeAsync(0);
-  const gemini = sessionOptions[0].llm.session();
-  gemini.startNewGeneration();
-  expect(gemini.speechStarts).toBe(1);
-  gemini.pendingToolCallIds.add('call-1');
-  gemini.startNewGeneration();
-  expect(gemini.speechStarts).toBe(1);
-  gemini.handleInputSpeechStarted();
-  expect(gemini.speechStarts).toBe(2);
-  gemini.pendingToolCallIds.clear();
-  gemini.startNewGeneration();
-  expect(gemini.speechStarts).toBe(3);
+  expect(modelOptions[0].voice).toBe(expected);
   session.emit(voice.AgentSessionEventTypes.Close);
   await running;
 });
 
-it.each([
-  ['es-ES', 'es-es-csagent-6'],
-  ['es-es', 'es-es-csagent-6'],
-  ['pt-PT', 'Kore'],
-  ['Spanish please', 'Kore'],
-])('speaks %s with voice %s and pins non-blocking tools', async (language, voiceName) => {
+it('names the call language in English and keeps text that is not a known tag', () => {
+  expect(phoneInstructions({ ...brief, language: 'es-ES' })).toContain('\nSpeak European Spanish unless');
+  for (const language of ['Spanish please', 'Spanish', 'zz-ZZ'])
+    expect(phoneInstructions({ ...brief, language })).toContain(`\nSpeak ${language} unless`);
+});
+
+it('runs GPT-Live with the default model and voice, and gives the backend model the task', async () => {
   const { ctx, deps } = setup();
-  const running = runPhoneCall(ctx, { ...deps, brief: { ...brief, language } });
+  const running = runPhoneCall(ctx, { ...deps, model: '' });
   await vi.advanceTimersByTimeAsync(0);
-  expect(modelOptions[0]).toMatchObject({ voice: voiceName, toolBehavior: Behavior.NON_BLOCKING });
+  expect(modelOptions[0]).toMatchObject({ model: 'gpt-live-1.1', voice: 'marin' });
+  expect(modelOptions[0].responsesOptions?.model).toBe('gpt-6-luna');
+  expect(modelOptions[0].responsesOptions?.instructions).toContain(brief.instructions);
   session.emit(voice.AgentSessionEventTypes.Close);
   await running;
 });
