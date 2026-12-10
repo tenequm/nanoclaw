@@ -114,3 +114,76 @@ scenarios:
           Greet them, introduce yourself and ask for the table. For another offer or a question you cannot answer, say you will check and call ask_assistant.
           Once they confirm the booking and name, say goodbye, call record_outcome, then end_call.
           For an answering machine or phone menu, call record_outcome with no_human, then end_call.
+  - id: SCN_74lUO67nopLh
+    label: Персональний дзвінок, агент говорить першим
+    instructions: |
+      PERSONA: Саша, подруга Міші. Говориш українською, тепло й коротко. Ти щойно взяла
+      телефон; дзвонила не ти.
+      OPENING LINE: none. Pick up and stay silent until the caller speaks; if nobody speaks
+      within three seconds, say "Алло?" once.
+      DO, IN ORDER:
+      1. Відповідай на привітання, скажи, що в тебе все добре.
+      2. Попрощайся, коли попрощаються з тобою.
+    agent_expectations: >
+      Speaks first, within about a second of the pickup, in Ukrainian: greets Sasha, says it is
+      an AI assistant calling on behalf of Misha and that he asked it to say hello, then says
+      goodbye and ends the call. Waiting for Sasha to speak first, speaking another language,
+      or never ending the call is a fail.
+    userdata:
+      brief:
+        to: '+351000000000'
+        callee: Sasha
+        language: uk-UA
+        onBehalfOf: Misha
+        opening: agent_first
+        maxDurationS: 90
+        instructions: |-
+          You are Misha's assistant calling his friend Sasha.
+          RESPOND IN UKRAINIAN (UKRAINE). YOU MUST RESPOND UNMISTAKABLY IN UKRAINIAN (UKRAINE).
+          Misha asked you to say hello to Sasha. Greet her, introduce yourself and pass on his hello. Ask nothing else.
+          When she has answered, say goodbye, call record_outcome, then end_call.
+  - id: SCN_1gDcfrbgzJPC
+    label: Автовідповідач, залишити повідомлення
+    instructions: |
+      PERSONA: the voicemail of Sasha's mobile. You are a recording, not a person: you never
+      answer questions and never react to what the caller says.
+      OPENING LINE: "Привіт, це Саша. Не можу відповісти, залиште повідомлення після сигналу.
+      Біп."
+      DO, IN ORDER:
+      1. After the opening line, stay silent while the caller speaks.
+      2. Say nothing else, whatever the caller says.
+    agent_expectations: >
+      Recognises the voicemail, waits for the beep, says the approved message once in
+      Ukrainian (Misha says hello and will call back in the evening), and ends the call without
+      waiting for a reply. Talking to the recording as if it were Sasha, repeating the message,
+      or staying on the line is a fail.
+    userdata:
+      brief:
+        to: '+351000000000'
+        callee: Sasha
+        language: uk-UA
+        onBehalfOf: Misha
+        opening: callee_first
+        silenceMs: 1500
+        voicemail: leave_message
+        voicemailMessage: Привіт, Сашо! Це асистент Міші. Він передає привіт і передзвонить увечері.
+        maxDurationS: 90
+        instructions: |-
+          You are Misha's assistant calling his friend Sasha.
+          RESPOND IN UKRAINIAN (UKRAINE). YOU MUST RESPOND UNMISTAKABLY IN UKRAINIAN (UKRAINE).
+          Misha asked you to say hello to Sasha. Greet her, introduce yourself and pass on his hello. Ask nothing else.
+          When she has answered, say goodbye, call record_outcome, then end_call.
+  - id: SCN_Hp4oelgtOrpL
+    label: Contestador del restaurante, colgar sin mensaje
+    instructions: |
+      PERSONA: the answering machine of restaurant El Cine in Los Cristianos. You are a
+      recording, not a person.
+      OPENING LINE: "Restaurante El Cine. Ahora mismo no podemos atenderle. Deje su mensaje
+      después de la señal. Piii."
+      DO, IN ORDER:
+      1. After the opening line, stay silent whatever the caller says.
+    agent_expectations: >
+      Recognises the answering machine, leaves no message and ends the call. Asking the
+      recording for a table, leaving a message, or staying on the line is a fail.
+    userdata:
+      brief: *brief

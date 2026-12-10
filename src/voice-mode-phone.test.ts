@@ -6,9 +6,24 @@ import { RoomEvent } from '@livekit/rtc-node';
 import { SipCallError, SipClient } from 'livekit-server-sdk';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { phoneInstructions, runPhoneCall, sipDial, venueTimeZone, type PhoneReport } from './voice-mode-phone.js';
+import { PHONE_MAX_CALL_MS } from './channels/voice-mode-protocol.js';
+import { LINE_DEFAULT_CHOICE } from './voice-mode-tts.js';
+import {
+  DEFAULT_PHONE_VOICE,
+  phoneInstructions,
+  runPhoneCall,
+  sipDial,
+  calleeTimeZone,
+  type PhoneBrief,
+  type PhoneReport,
+} from './voice-mode-phone.js';
 
-const session = Object.assign(new EventEmitter(), { start: vi.fn(), generateReply: vi.fn() });
+const session = Object.assign(new EventEmitter(), {
+  start: vi.fn(),
+  generateReply: vi.fn(),
+  close: vi.fn().mockResolvedValue(undefined),
+  input: { setAudioEnabled: vi.fn() },
+});
 const agentOptions: { tools: Array<{ name: string; execute: (args: object, run: never) => Promise<unknown> }> }[] = [];
 const modelOptions: { voice?: string; toolBehavior?: Behavior }[] = [];
 const sessionOptions: { llm: { session(): GeminiSession } }[] = [];
@@ -61,7 +76,7 @@ vi.mock('@livekit/agents-plugin-google', () => ({
   },
 }));
 
-const brief = {
+const brief: PhoneBrief = {
   to: '+12025550123',
   language: 'en',
   instructions: 'Ask about hours',
@@ -71,7 +86,7 @@ const brief = {
 function setup() {
   const job = {
     connect: vi.fn().mockResolvedValue(undefined),
-    room: Object.assign(new EventEmitter(), { name: 'test-room' }),
+    room: Object.assign(new EventEmitter(), { name: 'test-room', remoteParticipants: new Map([['callee', {}]]) }),
     waitForParticipant: vi.fn().mockResolvedValue({ identity: 'callee' }),
     deleteRoom: vi.fn().mockResolvedValue(undefined),
     shutdown: vi.fn(),
@@ -88,11 +103,16 @@ function setup() {
   return { job, ctx, deps };
 }
 
-beforeEach(() => vi.useFakeTimers());
+beforeEach(() => {
+  vi.useFakeTimers();
+  session.start.mockResolvedValue(undefined);
+});
 afterEach(() => {
   session.removeAllListeners();
   session.start.mockReset();
   session.generateReply.mockClear();
+  session.close.mockClear();
+  session.input.setAudioEnabled.mockClear();
   agentOptions.length = 0;
   modelOptions.length = 0;
   sessionOptions.length = 0;
@@ -258,7 +278,7 @@ it.each([
   ['+351213456789', 'Europe/Lisbon'],
   ['+351296123456', 'Atlantic/Azores'],
 ])('places %s in %s', (to, zone) => {
-  expect(venueTimeZone(to)).toBe(zone);
+  expect(calleeTimeZone(to)).toBe(zone);
 });
 
 it('hangs up on end_call only once the goodbye has played, with the recorded outcome', async () => {
@@ -301,15 +321,281 @@ it('treats a generation Gemini opens while a tool call is pending as its own spe
 });
 
 it.each([
-  ['es-ES', 'es-es-csagent-6'],
-  ['es-es', 'es-es-csagent-6'],
-  ['pt-PT', 'Kore'],
-  ['Spanish please', 'Kore'],
-])('speaks %s with voice %s and pins non-blocking tools', async (language, voiceName) => {
+  ['es-ES', undefined, undefined, 'es-es-csagent-6'],
+  ['es-es', undefined, undefined, 'es-es-csagent-6'],
+  ['uk-UA', undefined, undefined, DEFAULT_PHONE_VOICE],
+  ['Spanish please', undefined, undefined, DEFAULT_PHONE_VOICE],
+  ['es-ES', undefined, 'kore', 'kore'],
+  ['es-ES', 'uk-ua-advisor-2', 'kore', 'uk-ua-advisor-2'],
+  ['uk-UA', 'uk-ua-advisor-2', undefined, 'uk-ua-advisor-2'],
+] as const)(
+  'speaks %s with brief voice %s and worker voice %s as %s, with non-blocking tools',
+  async (language, briefVoice, workerVoice, expected) => {
+    const { ctx, deps } = setup();
+    const running = runPhoneCall(ctx, {
+      ...deps,
+      voice: workerVoice,
+      brief: { ...brief, language, voice: briefVoice },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(modelOptions[0]).toMatchObject({ voice: expected, toolBehavior: Behavior.NON_BLOCKING });
+    session.emit(voice.AgentSessionEventTypes.Close);
+    await running;
+  },
+);
+
+it('defaults to the voice Hey Dan lines speak with', () => {
+  expect(DEFAULT_PHONE_VOICE).toBe(LINE_DEFAULT_CHOICE.voice);
+});
+
+/** A dial that rings until the test answers or rejects it. */
+function ringing() {
+  let answer!: () => void;
+  let reject!: (err: Error) => void;
+  const dial = vi.fn(
+    () =>
+      new Promise<void>((resolve, fail) => {
+        answer = resolve;
+        reject = fail;
+      }),
+  );
+  return { dial, answer: () => answer(), reject: (err: Error) => reject(err) };
+}
+
+it('brings the session up while it rings, deaf and silent until the callee answers', async () => {
   const { ctx, deps } = setup();
-  const running = runPhoneCall(ctx, { ...deps, brief: { ...brief, language } });
+  const line = ringing();
+  const running = runPhoneCall(ctx, { ...deps, dial: line.dial, brief: { ...brief, opening: 'agent_first' } });
   await vi.advanceTimersByTimeAsync(0);
-  expect(modelOptions[0]).toMatchObject({ voice: voiceName, toolBehavior: Behavior.NON_BLOCKING });
+  expect(session.start).toHaveBeenCalledOnce();
+  expect(session.start).toHaveBeenCalledBefore(line.dial);
+  expect(session.start).toHaveBeenCalledWith(
+    expect.objectContaining({ inputOptions: { participantIdentity: 'callee' } }),
+  );
+  expect(session.input.setAudioEnabled.mock.calls).toEqual([[false]]);
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(session.generateReply).not.toHaveBeenCalled();
+  line.answer();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(session.input.setAudioEnabled.mock.calls).toEqual([[false], [true]]);
+  expect(session.input.setAudioEnabled).toHaveBeenCalledBefore(session.generateReply);
   session.emit(voice.AgentSessionEventTypes.Close);
   await running;
+});
+
+it('greets as soon as the call is answered with agent_first, and never again on silence', async () => {
+  const { ctx, deps } = setup();
+  const line = ringing();
+  const running = runPhoneCall(ctx, { ...deps, dial: line.dial, brief: { ...brief, opening: 'agent_first' } });
+  await vi.advanceTimersByTimeAsync(0);
+  line.answer();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(session.generateReply).toHaveBeenCalledExactlyOnceWith({
+    instructions: expect.stringContaining('just answered'),
+  });
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(session.generateReply).toHaveBeenCalledOnce();
+  session.emit(voice.AgentSessionEventTypes.Close);
+  await running;
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each([
+  [undefined, 4000],
+  [1500, 1500],
+])('waits for the callee with callee_first, greeting a silent pickup after %s ms (%i)', async (silenceMs, waits) => {
+  const { ctx, deps } = setup();
+  const line = ringing();
+  const running = runPhoneCall(ctx, {
+    ...deps,
+    dial: line.dial,
+    brief: { ...brief, opening: 'callee_first', silenceMs },
+  });
+  // Ringing time does not count as silence.
+  await vi.advanceTimersByTimeAsync(10_000);
+  line.answer();
+  await vi.advanceTimersByTimeAsync(waits - 1);
+  expect(session.generateReply).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(session.generateReply).toHaveBeenCalledExactlyOnceWith({
+    instructions: expect.stringContaining('nobody has spoken'),
+  });
+  session.emit(voice.AgentSessionEventTypes.Close);
+  await running;
+});
+
+it.each([
+  ['not answered', new SipCallError('dial', 'busy', 400, 'failed', { sip_status_code: '486' }), 'not_answered'],
+  ['broken', new Error('trunk gone'), 'failed'],
+] as const)('closes the warm session when the call is %s', async (_label, error, status) => {
+  const { ctx, deps, job } = setup();
+  const line = ringing();
+  const running = runPhoneCall(ctx, { ...deps, dial: line.dial });
+  await vi.advanceTimersByTimeAsync(5000);
+  line.reject(error);
+  await running;
+  expect(deps.report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status }));
+  expect(session.close).toHaveBeenCalledOnce();
+  expect(deps.report).toHaveBeenCalledBefore(session.close);
+  expect(session.close).toHaveBeenCalledBefore(job.deleteRoom);
+  expect(job.deleteRoom).toHaveBeenCalledBefore(job.shutdown);
+  expect(session.generateReply).not.toHaveBeenCalled();
+  expect(session.input.setAudioEnabled.mock.calls).toEqual([[false]]);
+  expect(job.waitForParticipant).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('hangs up while it still rings when the session fails, and reports why', async () => {
+  const { ctx, deps, job } = setup();
+  const line = ringing();
+  session.start.mockRejectedValueOnce(new Error('Gemini refused the setup'));
+  const running = runPhoneCall(ctx, { ...deps, dial: line.dial });
+  await vi.advanceTimersByTimeAsync(0);
+  // Deleting the room drops the ringing SIP leg; the dial then fails.
+  expect(job.deleteRoom).toHaveBeenCalledOnce();
+  expect(deps.report).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ status: 'failed', detail: 'Gemini refused the setup' }),
+  );
+  line.reject(new SipCallError('dial', 'cancelled', 400, 'failed', { sip_status_code: '487' }));
+  await running;
+  expect(deps.report).toHaveBeenCalledOnce();
+  expect(job.shutdown).toHaveBeenCalledOnce();
+  expect(session.generateReply).not.toHaveBeenCalled();
+});
+
+it('hangs up at once when the voice session drops while it rings', async () => {
+  const { ctx, deps, job } = setup();
+  const line = ringing();
+  const running = runPhoneCall(ctx, { ...deps, dial: line.dial, brief: { ...brief, opening: 'agent_first' } });
+  await vi.advanceTimersByTimeAsync(0);
+  session.emit(voice.AgentSessionEventTypes.Close, { reason: voice.CloseReason.ERROR });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(deps.report).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ status: 'failed', detail: 'the voice session closed before the call was answered' }),
+  );
+  expect(job.deleteRoom).toHaveBeenCalledOnce();
+  line.answer();
+  await running;
+  expect(deps.report).toHaveBeenCalledOnce();
+  expect(session.generateReply).not.toHaveBeenCalled();
+  expect(job.waitForParticipant).not.toHaveBeenCalled();
+});
+
+it('reports a declined call as not answered even when the decline closed the session first', async () => {
+  const { ctx, deps } = setup();
+  const line = ringing();
+  const running = runPhoneCall(ctx, { ...deps, dial: line.dial });
+  await vi.advanceTimersByTimeAsync(0);
+  session.emit(voice.AgentSessionEventTypes.Close, { reason: voice.CloseReason.PARTICIPANT_DISCONNECTED });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(deps.report).not.toHaveBeenCalled();
+  line.reject(new SipCallError('dial', 'declined', 400, 'failed', { sip_status_code: '603' }));
+  await running;
+  expect(deps.report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: 'not_answered' }));
+});
+
+it('hangs up at once on an answer after the session closed while it rang', async () => {
+  const { ctx, deps, job } = setup();
+  const line = ringing();
+  const running = runPhoneCall(ctx, { ...deps, dial: line.dial, brief: { ...brief, opening: 'agent_first' } });
+  await vi.advanceTimersByTimeAsync(0);
+  session.emit(voice.AgentSessionEventTypes.Close, { reason: voice.CloseReason.PARTICIPANT_DISCONNECTED });
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(deps.report).not.toHaveBeenCalled();
+  line.answer();
+  await running;
+  expect(deps.report).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ status: 'failed', detail: 'the voice session closed before the call was answered' }),
+  );
+  expect(session.generateReply).not.toHaveBeenCalled();
+  expect(job.deleteRoom).toHaveBeenCalledOnce();
+});
+
+it('stops waiting for a callee who hung up while the session was starting', async () => {
+  const { ctx, deps, job } = setup();
+  const line = ringing();
+  let started!: () => void;
+  session.start.mockReturnValueOnce(new Promise<void>((resolve) => (started = resolve)));
+  job.waitForParticipant.mockReturnValueOnce(new Promise(() => undefined));
+  const running = runPhoneCall(ctx, { ...deps, dial: line.dial });
+  await vi.advanceTimersByTimeAsync(0);
+  line.answer();
+  await vi.advanceTimersByTimeAsync(0);
+  started();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(job.waitForParticipant).toHaveBeenCalledOnce();
+  session.emit(voice.AgentSessionEventTypes.Close, { reason: voice.CloseReason.PARTICIPANT_DISCONNECTED });
+  await running;
+  expect(deps.report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: 'answered' }));
+  expect(session.generateReply).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('ends the call when the callee left before the disconnect listener was up', async () => {
+  const { ctx, deps, job } = setup();
+  job.room.remoteParticipants.clear();
+  const line = ringing();
+  const running = runPhoneCall(ctx, { ...deps, dial: line.dial, brief: { ...brief, opening: 'agent_first' } });
+  await vi.advanceTimersByTimeAsync(0);
+  line.answer();
+  await running;
+  expect(deps.report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: 'answered' }));
+  expect(session.input.setAudioEnabled).not.toHaveBeenCalledWith(true);
+  expect(session.generateReply).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('reports a session that fails after the answer as failed, not answered', async () => {
+  const { ctx, deps } = setup();
+  const line = ringing();
+  let failStart!: (err: Error) => void;
+  session.start.mockReturnValueOnce(new Promise((_resolve, fail) => (failStart = fail)));
+  const running = runPhoneCall(ctx, { ...deps, dial: line.dial });
+  await vi.advanceTimersByTimeAsync(0);
+  line.answer();
+  await vi.advanceTimersByTimeAsync(0);
+  failStart(new Error('setup timed out'));
+  await running;
+  expect(deps.report).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ status: 'failed', detail: 'setup timed out' }),
+  );
+});
+
+it.each([
+  [undefined, PHONE_MAX_CALL_MS],
+  [60, 60_000],
+  [10_000, PHONE_MAX_CALL_MS],
+])('hangs up at the call cap counted from the answer (maxDurationS %s)', async (maxDurationS, capMs) => {
+  const { ctx, deps } = setup();
+  const line = ringing();
+  const running = runPhoneCall(ctx, { ...deps, dial: line.dial, brief: { ...brief, maxDurationS } });
+  await vi.advanceTimersByTimeAsync(30_000);
+  line.answer();
+  await vi.advanceTimersByTimeAsync(capMs - 1);
+  expect(deps.report).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  await running;
+  expect(deps.report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: 'answered' }));
+  expect(deps.log.warn).toHaveBeenCalledWith('phone call: over its time limit; hanging up');
+});
+
+it.each([
+  [undefined, 520],
+  [90, 130],
+])('gives the trunk the cap plus the ringing window as a backstop (maxDurationS %s)', async (maxDurationS, seconds) => {
+  const create = vi.spyOn(SipClient.prototype, 'createSipParticipant').mockResolvedValue({} as never);
+  await sipDial({ VOICE_MODE_PHONE_TRUNK_ID: 'trunk' }, { ...brief, maxDurationS })('test-room');
+  expect(create.mock.calls[0][3]).toMatchObject({ maxCallDuration: seconds, participantIdentity: 'callee' });
+});
+
+it('appends the approved voicemail message only for leave_message', () => {
+  const now = new Date('2026-12-09T20:00:00Z');
+  const message = 'Привіт, це асистент Міші. Він передзвонить увечері.';
+  const leave = phoneInstructions({ ...brief, voicemail: 'leave_message', voicemailMessage: message }, now);
+  expect(leave).toBe(
+    phoneInstructions(brief, now) +
+      '\nIf voicemail answers, wait for the tone, say this message once, then call record_outcome with no_human and end_call:\n' +
+      message,
+  );
+  expect(phoneInstructions({ ...brief, voicemail: 'hang_up' }, now)).toBe(phoneInstructions(brief, now));
 });
