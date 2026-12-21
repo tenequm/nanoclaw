@@ -9,6 +9,13 @@ import { readEnvFile } from './env.js';
 import { log } from './log.js';
 
 const TIMEOUT_MS = 60_000;
+// Telegram stages a voice note without a MIME type as Ogg; Gemini lists audio/m4a but not audio/mp4.
+const GEMINI_AUDIO_MIME: Record<string, string> = {
+  '': 'audio/ogg',
+  oga: 'audio/ogg',
+  mp3: 'audio/mpeg',
+  mp4: 'audio/m4a',
+};
 
 function transcriptionEnv() {
   const env = readEnvFile([
@@ -24,7 +31,7 @@ function transcriptionEnv() {
 }
 
 export function transcriptionConfig(read: (key: string) => string | undefined = transcriptionEnv()) {
-  const provider = read('VOICE_TRANSCRIPTION_PROVIDER') || 'openai';
+  const provider = read('VOICE_TRANSCRIPTION_PROVIDER')?.trim().toLowerCase() || 'openai';
   if (provider === 'openai') return { provider, key: read('OPENAI_API_KEY') };
   if (provider === 'gemini')
     return { provider, key: read('VOICE_MODE_GEMINI_API_KEY'), languages: read('VOICE_MODE_LANGUAGES') };
@@ -41,9 +48,9 @@ async function transcribeGemini(
   const ext = extname(filename || filePath)
     .slice(1)
     .toLowerCase();
-  const mimeType = ext === 'oga' ? 'audio/ogg' : ext === 'mp3' ? 'audio/mpeg' : 'audio/' + ext;
+  const mimeType = GEMINI_AUDIO_MIME[ext] ?? `audio/${ext}`;
   const data = await fs.promises.readFile(filePath, { encoding: 'base64', signal });
-  // Keep the worker key and recording on the Gemini API even if the SDK has global endpoint overrides.
+  // Keep the voice-mode key and recording on the Gemini API even if the SDK has global endpoint overrides.
   const gemini = new GoogleGenAI({
     apiKey: key,
     vertexai: false,
@@ -60,11 +67,18 @@ async function transcribeGemini(
       abortSignal: signal,
       audioTranscriptionConfig: {
         mode: AudioTranscriptionConfigMode.VERBATIM,
-        languageCodes: parseVoiceLanguages(languages),
+        // An empty list lets the model detect the language, as the OpenAI path does.
+        languageCodes: languages ? parseVoiceLanguages(languages) : [],
       },
     },
   });
-  return response.text;
+  const text = response.text;
+  if (text === undefined)
+    log.warn('Gemini transcription returned no text', {
+      finishReason: response.candidates?.[0]?.finishReason,
+      blockReason: response.promptFeedback?.blockReason,
+    });
+  return text;
 }
 
 async function transcribeOpenAI(key: string, filePath: string, filename?: string, signal?: AbortSignal) {
@@ -87,17 +101,20 @@ export async function transcribeAudio(
 ): Promise<string | null> {
   const config = transcriptionConfig();
   if (!config?.key) {
-    log.warn('Voice transcription disabled: missing key or unknown provider');
+    log.warn(
+      'Voice transcription disabled',
+      config ? { provider: config.provider, reason: 'missing key' } : { reason: 'unknown provider' },
+    );
     return null;
   }
-  const gemini = config.provider === 'gemini';
+  const useGemini = config.provider === 'gemini';
   try {
     const size = fs.statSync(filePath).size;
     if (size > 25 * 1024 * 1024) {
       log.warn('Audio file exceeds transcription size limit', { size });
       return null;
     }
-    const text = gemini
+    const text = useGemini
       ? await transcribeGemini(config.key, filePath, filename, signal, config.languages)
       : await transcribeOpenAI(config.key, filePath, filename, signal);
     if (text == null) return null;
@@ -117,9 +134,12 @@ export async function transcribeAudio(
     else if (error instanceof OpenAI.APIError && error.code === 'insufficient_quota') reason = 'quota';
     else if (status === 429) reason = 'rate_limit';
     else if (status) reason = 'http';
-    else if (error instanceof OpenAI.APIConnectionError || (gemini && error instanceof TypeError))
+    else if (
+      error instanceof OpenAI.APIConnectionError ||
+      (useGemini && error instanceof TypeError && error.message === 'fetch failed')
+    )
       reason = 'connection';
-    log.error(gemini ? 'Gemini transcription failed' : 'OpenAI transcription failed', { reason, status });
+    log.error(useGemini ? 'Gemini transcription failed' : 'OpenAI transcription failed', { reason, status });
     return null;
   }
 }

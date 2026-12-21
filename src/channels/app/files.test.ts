@@ -680,6 +680,7 @@ it('uses Gemini for app and Telegram recordings with the live language hints and
   );
   vi.stubGlobal('fetch', transport);
   const error = vi.spyOn(log, 'error').mockImplementation(() => {});
+  const warn = vi.spyOn(log, 'warn').mockImplementation(() => {});
   try {
     expect(readAppConfig().transcriptionConfigured).toBe(true);
     for (const [filename, mimeType] of [
@@ -695,6 +696,18 @@ it('uses Gemini for app and Telegram recordings with the live language hints and
         generationConfig: { audioTranscriptionConfig: { mode: 'VERBATIM', languageCodes: ['es-ES', 'en-US'] } },
       });
     }
+    await writeFile(overlay, 'VOICE_TRANSCRIPTION_PROVIDER=Gemini\nVOICE_MODE_GEMINI_API_KEY=fixture-only\n');
+    expect(await transcribeAudio(file)).toBe('fixture transcript');
+    expect(JSON.parse(String(transport.mock.lastCall![1].body)).generationConfig.audioTranscriptionConfig).toEqual({
+      mode: 'VERBATIM',
+      languageCodes: [],
+    });
+    transport.mockResolvedValueOnce(Response.json({ candidates: [{ finishReason: 'SAFETY' }] }));
+    expect(await transcribeAudio(file)).toBeNull();
+    expect(warn).toHaveBeenCalledWith('Gemini transcription returned no text', {
+      finishReason: 'SAFETY',
+      blockReason: undefined,
+    });
     transport.mockResolvedValueOnce(Response.json({ error: { message: 'private' } }, { status: 403 }));
     expect(await transcribeAudio(file)).toBeNull();
     expect(error).toHaveBeenCalledExactlyOnceWith('Gemini transcription failed', { reason: 'auth', status: 403 });
@@ -702,9 +715,10 @@ it('uses Gemini for app and Telegram recordings with the live language hints and
     await writeFile(overlay, 'VOICE_TRANSCRIPTION_PROVIDER=gemini\nOPENAI_API_KEY=fixture-only\n');
     expect(readAppConfig().transcriptionConfigured).toBe(false);
     expect(await transcribeAudio(file)).toBeNull();
-    expect(transport).toHaveBeenCalledTimes(3);
+    expect(transport).toHaveBeenCalledTimes(5);
   } finally {
     error.mockRestore();
+    warn.mockRestore();
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   }
