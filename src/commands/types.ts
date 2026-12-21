@@ -84,7 +84,7 @@ export const MODEL_CATALOG: readonly ModelCatalogEntry[] = [
   { alias: 'fable-5.2', label: 'Fable 5.2', id: 'claude-fable-5-2' },
 ] as const;
 
-/** Comma-joined catalog aliases, e.g. "sonnet, sonnet-5.5, sonnet-5, opus, opus-5.5, opus-5.6, fable, fable-5.2". For usage hints. */
+/** Comma-joined catalog aliases, e.g. "sonnet, sonnet-5.5, ...". For usage hints. */
 export const MODEL_ALIASES = MODEL_CATALOG.map((m) => m.alias).join(', ');
 
 /**
