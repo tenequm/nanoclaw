@@ -227,7 +227,7 @@ it('reports the recorded outcome once the session closes', async () => {
 });
 
 it.each([
-  ['luciernaga', 'env-voice', 'luciernaga'],
+  ['senda', 'env-voice', 'senda'],
   [undefined, 'env-voice', 'env-voice'],
 ])('prefers the brief voice %s over the worker default %s', async (briefVoice, workerVoice, expected) => {
   const { ctx, deps } = setup();
@@ -248,7 +248,7 @@ it('runs GPT-Live with the default model and voice, and gives the backend model 
   const { ctx, deps } = setup();
   const running = runPhoneCall(ctx, { ...deps, model: '' });
   await vi.advanceTimersByTimeAsync(0);
-  expect(modelOptions[0]).toMatchObject({ model: 'gpt-live-1.1', voice: 'marin' });
+  expect(modelOptions[0]).toMatchObject({ model: 'gpt-live-1.2', voice: 'marin' });
   expect(modelOptions[0].responsesOptions?.model).toBe('gpt-6-luna');
   expect(modelOptions[0].responsesOptions?.instructions).toContain(brief.instructions);
   session.emit(voice.AgentSessionEventTypes.Close);

@@ -29,7 +29,7 @@ import {
 } from './channels/voice-mode-protocol.js';
 
 const PHONE_DEV_AGENT_NAME = 'nanoclaw-phone-dev';
-const DEFAULT_PHONE_MODEL = 'gpt-live-1.1';
+const DEFAULT_PHONE_MODEL = 'gpt-live-1.2';
 const DEFAULT_PHONE_VOICE = 'marin';
 const PHONE_BACKEND_MODEL = 'gpt-6-luna';
 const PHONE_RINGING_TIMEOUT_S = 40;

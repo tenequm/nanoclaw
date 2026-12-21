@@ -110,6 +110,7 @@ export const PHONE_VOICES = [
   'meridian',
   'halo',
   'vesper',
+  'aabha',
   'willow',
   'stone',
   'pearl',
@@ -118,6 +119,8 @@ export const PHONE_VOICES = [
   'delta',
   'cinder',
   'beacon',
+  'senda',
+  'lino',
   'luciernaga',
   'destello',
   'calandria',
@@ -134,6 +137,13 @@ export const PHONE_VOICES = [
   'harema',
   'shida',
   'noeul',
+  'sandeul',
+  'bailin',
+  'tanyang',
+  'yomna',
+  'nader',
+  'yaz',
+  'orkun',
 ] as const;
 
 /** What the worker receives as job metadata. Nothing secret: agents-js logs the whole job on some paths. */
