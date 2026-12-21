@@ -1676,8 +1676,8 @@
           "label": null
         },
         "defaultModel": {
-          "id": "claude-sonnet-5-5",
-          "label": "Sonnet 5.5"
+          "id": "claude-sonnet-5-6",
+          "label": "Sonnet 5.6"
         },
         "effort": null,
         "defaultEffort": "high",
@@ -1695,6 +1695,10 @@
       "options": {
         "models": [
           {
+            "id": "claude-sonnet-5-6",
+            "label": "Sonnet 5.6"
+          },
+          {
             "id": "claude-sonnet-5-5",
             "label": "Sonnet 5.5"
           },
@@ -1709,6 +1713,10 @@
           {
             "id": "claude-opus-5-5",
             "label": "Opus 5.5"
+          },
+          {
+            "id": "claude-opus-5-6",
+            "label": "Opus 5.6"
           },
           {
             "id": "claude-fable-5",
@@ -1737,8 +1745,8 @@
         "label": "Opus 5"
       },
       "defaultModel": {
-        "id": "claude-sonnet-5-5",
-        "label": "Sonnet 5.5"
+        "id": "claude-sonnet-5-6",
+        "label": "Sonnet 5.6"
       },
       "effort": "high",
       "defaultEffort": "high",
@@ -1763,7 +1771,7 @@
         "error": "invalid_value",
         "message": "Choose a supported setting.",
         "field": "model",
-        "allowed": ["claude-sonnet-5-5", "claude-sonnet-5", "claude-opus-5", "claude-opus-5-5", "claude-fable-5", "claude-fable-5-2"]
+        "allowed": ["claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-opus-5", "claude-opus-5-5", "claude-opus-5-6", "claude-fable-5", "claude-fable-5-2"]
       }
     },
     "invalidSettings": {

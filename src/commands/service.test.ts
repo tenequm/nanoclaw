@@ -300,7 +300,16 @@ describe('setModel', () => {
     if (res.ok) throw new Error('expected failure');
     expect(res.reason).toBe('invalid-value');
     expect(res.detail?.field).toBe('model');
-    expect(res.detail?.allowed).toEqual(['sonnet', 'sonnet-5', 'opus', 'opus-5.5', 'fable', 'fable-5.2']);
+    expect(res.detail?.allowed).toEqual([
+      'sonnet',
+      'sonnet-5.5',
+      'sonnet-5',
+      'opus',
+      'opus-5.5',
+      'opus-5.6',
+      'fable',
+      'fable-5.2',
+    ]);
   });
 
   it('writes the resolved id and returns old/new labels', async () => {
