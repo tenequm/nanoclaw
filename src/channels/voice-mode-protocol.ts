@@ -56,7 +56,7 @@ export const CALL_PROTOCOL_ATTRIBUTE = 'nanoclaw.voice-mode.protocol';
 export const CALL_INTERRUPT = 'nanoclaw.voice-mode.interrupt';
 
 /** Transcription over the Gemini Live API, verbatim, one manual activity per caller turn. */
-export const DEFAULT_VOICE_STT_MODEL = 'gemini-3.5-transcribe-live';
+export const DEFAULT_VOICE_STT_MODEL = 'gemini-transcribe-live-1';
 /** Silence that ends the caller's turn; shorter pauses mid-thought keep it open. */
 export const DEFAULT_VOICE_SILENCE_MS = 2500;
 
