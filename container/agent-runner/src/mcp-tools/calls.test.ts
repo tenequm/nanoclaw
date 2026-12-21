@@ -39,11 +39,11 @@ describe('phone tools', () => {
     expect(JSON.parse(msg.content)).toEqual({ ...brief, action: 'place_call', requestId: msg.id });
   });
 
-  it('passes a listed voice through and rejects any other', async () => {
+  it.each(['senda', 'lino', 'luciernaga', 'orkun'])('passes %s through and rejects unlisted voices', async (voice) => {
     expect((await placeCall.handler({ ...brief, voice: 'Kore' })).isError).toBe(true);
     expect(getUndeliveredMessages()).toHaveLength(0);
-    expect((await placeCall.handler({ ...brief, voice: 'luciernaga' })).isError).not.toBe(true);
-    expect(JSON.parse(getUndeliveredMessages()[0].content)).toMatchObject({ voice: 'luciernaga' });
+    expect((await placeCall.handler({ ...brief, voice })).isError).not.toBe(true);
+    expect(JSON.parse(getUndeliveredMessages()[0].content)).toMatchObject({ voice });
   });
 
   it('enqueues a nonempty answer for the named call', async () => {

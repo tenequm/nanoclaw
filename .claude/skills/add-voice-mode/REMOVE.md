@@ -106,8 +106,9 @@ voice adapter and need not be removed.
 ## 4. Remove dependencies only when unused
 
 For each of `@livekit/agents`, `@livekit/agents-plugin-elevenlabs`,
-`@livekit/agents-plugin-google`, `@livekit/agents-plugin-silero`,
-`@livekit/rtc-node`, `livekit-server-sdk`, `onnxruntime-node` and `zod`,
+`@livekit/agents-plugin-google`, `@livekit/agents-plugin-openai`,
+`@livekit/agents-plugin-silero`, `@livekit/rtc-node`, `livekit-server-sdk`,
+`onnxruntime-node` and `zod`,
 inspect remaining imports with `rg` and consumers with `pnpm why <package>`.
 Use `pnpm remove <package>` only when no remaining source or dependency needs
 it. Do not remove shared packages blindly.
@@ -119,7 +120,10 @@ worker now uses that entry. Preserve all other scripts and lockfile changes.
 Privately back up `.env`. Delete this skill's `VOICE_MODE_*` entries (the
 provider keys `VOICE_MODE_GEMINI_API_KEY` and `VOICE_MODE_ELEVENLABS_API_KEY`
 included) and legacy `VOICE_*` entries. Keep `LIVEKIT_*`, `GEMINI_API_KEY` and
-`JEV_*` values used by other integrations. Do not display the file or its values.
+`JEV_*` values used by other integrations. Keep `VOICE_TRANSCRIPTION_PROVIDER`;
+when it is `gemini`, app and Telegram voice notes also read
+`VOICE_MODE_GEMINI_API_KEY` and `VOICE_MODE_LANGUAGES`, so keep both or set the
+provider back to `openai`. Do not display the file or its values.
 
 ```bash
 pnpm run build

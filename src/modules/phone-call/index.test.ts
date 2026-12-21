@@ -461,7 +461,7 @@ describe('outbound phone actions and worker routes', () => {
     const fields = {
       onBehalfOf: 'Alex `K`',
       language: 'es-ES',
-      voice: 'luciernaga',
+      voice: 'senda',
       instructions: '  Book a table for two.\nUse the name `Alex`.  ',
     };
     await request(fields);

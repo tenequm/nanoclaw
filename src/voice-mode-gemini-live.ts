@@ -1,5 +1,5 @@
 /**
- * The caller's speech to text over Gemini Live (`gemini-3.5-transcribe-live`) with manual activity:
+ * The caller's speech to text over Gemini Live (`gemini-transcribe-live-1`) with manual activity:
  * the worker says where a turn starts and ends (`activityStart`, `activityEnd`), so a turn with
  * thinking pauses is transcribed as one piece with its context, never as segments cut at the
  * server's own ~800 ms pauses and joined afterwards.

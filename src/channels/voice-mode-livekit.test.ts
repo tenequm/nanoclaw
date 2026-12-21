@@ -788,7 +788,7 @@ describe('livekit voice path (fake LiveKit, real webhook server)', () => {
       languages: ['uk-UA', 'en-US'],
       // The agent's own spellings of its name, for the wake phrase.
       wakeNames: ['Енді'],
-      sttModel: 'gemini-3.5-transcribe-live',
+      sttModel: 'gemini-transcribe-live-1',
       // A line with no saved choice speaks with the default.
       tts: { provider: 'gemini', model: 'gemini-3.8-flash-tts', voice: 'alnilam' },
       silenceMs: 2500,
@@ -1269,7 +1269,7 @@ describe('livekit voice path (fake LiveKit, real webhook server)', () => {
     });
     expect((await post(`${h.base}/livekit/token?v=6&t=tok123&jev=0`)).status).toBe(200);
     expect(h.lk.dispatches[0].metadata).toMatchObject({
-      sttModel: 'gemini-3.5-transcribe-live',
+      sttModel: 'gemini-transcribe-live-1',
       tts,
     });
     expect(h.lk.dispatches[0].metadata).not.toHaveProperty('ttsModel');

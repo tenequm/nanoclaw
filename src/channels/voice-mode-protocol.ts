@@ -56,7 +56,7 @@ export const CALL_PROTOCOL_ATTRIBUTE = 'nanoclaw.voice-mode.protocol';
 export const CALL_INTERRUPT = 'nanoclaw.voice-mode.interrupt';
 
 /** Transcription over the Gemini Live API, verbatim, one manual activity per caller turn. */
-export const DEFAULT_VOICE_STT_MODEL = 'gemini-3.5-transcribe-live';
+export const DEFAULT_VOICE_STT_MODEL = 'gemini-transcribe-live-1';
 /** Silence that ends the caller's turn; shorter pauses mid-thought keep it open. */
 export const DEFAULT_VOICE_SILENCE_MS = 2500;
 
@@ -110,6 +110,7 @@ export const PHONE_VOICES = [
   'meridian',
   'halo',
   'vesper',
+  'aabha',
   'willow',
   'stone',
   'pearl',
@@ -118,6 +119,8 @@ export const PHONE_VOICES = [
   'delta',
   'cinder',
   'beacon',
+  'senda',
+  'lino',
   'luciernaga',
   'destello',
   'calandria',
@@ -134,6 +137,13 @@ export const PHONE_VOICES = [
   'harema',
   'shida',
   'noeul',
+  'sandeul',
+  'bailin',
+  'tanyang',
+  'yomna',
+  'nader',
+  'yaz',
+  'orkun',
 ] as const;
 
 /** What the worker receives as job metadata. Nothing secret: agents-js logs the whole job on some paths. */

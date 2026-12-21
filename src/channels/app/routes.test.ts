@@ -139,7 +139,9 @@ it('advertises only configured features and derives a domain-separated ticket ke
   ]);
   for (const uploadKey of [undefined, 'invalid']) {
     expect(
-      configuredFeatures(readAppConfig((key) => (key === 'OPENAI_API_KEY' ? 'fixture-only' : uploadKey))),
+      configuredFeatures(
+        readAppConfig((key) => ({ OPENAI_API_KEY: 'fixture-only', NANOCLAW_ENCRYPTION_KEY: uploadKey })[key]),
+      ),
     ).not.toContain('voice-messages');
   }
   const env: Record<string, string> = {

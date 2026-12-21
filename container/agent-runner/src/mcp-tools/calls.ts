@@ -13,6 +13,7 @@ const VOICES = [
   'meridian',
   'halo',
   'vesper',
+  'aabha',
   'willow',
   'stone',
   'pearl',
@@ -21,6 +22,8 @@ const VOICES = [
   'delta',
   'cinder',
   'beacon',
+  'senda',
+  'lino',
   'luciernaga',
   'destello',
   'calandria',
@@ -37,6 +40,13 @@ const VOICES = [
   'harema',
   'shida',
   'noeul',
+  'sandeul',
+  'bailin',
+  'tanyang',
+  'yomna',
+  'nader',
+  'yaz',
+  'orkun',
 ] as const;
 
 const brief = z.object({
@@ -57,7 +67,7 @@ const brief = z.object({
     .enum(VOICES)
     .optional()
     .describe(
-      'Optional. Leave out for marin, the default, which speaks every language. Set it only when the owner asks for another voice. Spanish: luciernaga (Mexican, female), destello (Mexican, male), calandria, compas, hornero (Argentine). Portuguese: bossa, tempo (Brazilian). English: cedar, gleam, meridian (North American), halo, vesper (British), willow, stone (Irish), pearl, quartz, ripple (Australian). French: brise, sillage. German: nuri, juni, flitz.',
+      'Optional. Leave out for marin, the default, which speaks every language. Set it only when the owner asks for another voice. Spanish: try senda (Spain, female) first, then lino (Spain, male), luciernaga (Mexican, female), destello (Mexican, male), calandria, compas, hornero (Argentine). Portuguese: bossa, tempo (Brazilian). English: cedar, gleam, meridian (North American), halo, vesper (British), willow, stone (Irish), pearl, quartz, ripple (Australian). French: brise, sillage. German: nuri, juni, flitz.',
     ),
   onBehalfOf: z
     .string()

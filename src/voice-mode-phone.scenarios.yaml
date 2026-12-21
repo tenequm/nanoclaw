@@ -30,6 +30,7 @@ scenarios:
         to: '+34000000000'
         callee: Restaurante El Cine, Los Cristianos
         language: es-ES
+        voice: senda
         onBehalfOf: Alex
         instructions: |-
           You are Alex's booking assistant calling Restaurante El Cine in Los Cristianos.
