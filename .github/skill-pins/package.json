@@ -23,11 +23,12 @@
     "@google/genai": "2.32.0",
     "@grpc/grpc-js": "1.14.5",
     "@grpc/proto-loader": "0.8.1",
-    "@livekit/agents": "1.9.5",
-    "@livekit/agents-plugin-elevenlabs": "1.9.5",
-    "@livekit/agents-plugin-google": "1.9.5",
-    "@livekit/agents-plugin-silero": "1.9.5",
-    "@livekit/rtc-node": "1.2.1",
+    "@livekit/agents": "1.12.1",
+    "@livekit/agents-plugin-elevenlabs": "1.12.1",
+    "@livekit/agents-plugin-google": "1.12.1",
+    "@livekit/agents-plugin-openai": "1.12.1",
+    "@livekit/agents-plugin-silero": "1.12.1",
+    "@livekit/rtc-node": "1.2.3",
     "@microsoft/teams.cli": "3.0.2",
     "@onecli-sh/sdk": "2.2.1",
     "@openai/codex": "0.169.0",
@@ -37,9 +38,9 @@
     "@types/qrcode": "1.5.6",
     "@types/ws": "8.18.2",
     "@whiskeysockets/baileys": "7.0.0-rc14",
-    "agent-browser": "0.45.0",
+    "agent-browser": "0.45.1",
     "chat-adapter-imessage": "0.1.1",
-    "livekit-server-sdk": "2.19.1",
+    "livekit-server-sdk": "2.20.1",
     "mcp-remote": "0.1.38",
     "onnxruntime-node": "1.24.3",
     "opencode-ai": "1.18.25",
@@ -164,31 +165,37 @@
       ]
     },
     "@livekit/agents": {
-      "version": "1.9.5",
+      "version": "1.12.1",
       "sources": [
         ".claude/skills/add-voice-mode/SKILL.md nc:dep"
       ]
     },
     "@livekit/agents-plugin-elevenlabs": {
-      "version": "1.9.5",
+      "version": "1.12.1",
       "sources": [
         ".claude/skills/add-voice-mode/SKILL.md nc:dep"
       ]
     },
     "@livekit/agents-plugin-google": {
-      "version": "1.9.5",
+      "version": "1.12.1",
+      "sources": [
+        ".claude/skills/add-voice-mode/SKILL.md nc:dep"
+      ]
+    },
+    "@livekit/agents-plugin-openai": {
+      "version": "1.12.1",
       "sources": [
         ".claude/skills/add-voice-mode/SKILL.md nc:dep"
       ]
     },
     "@livekit/agents-plugin-silero": {
-      "version": "1.9.5",
+      "version": "1.12.1",
       "sources": [
         ".claude/skills/add-voice-mode/SKILL.md nc:dep"
       ]
     },
     "@livekit/rtc-node": {
-      "version": "1.2.1",
+      "version": "1.2.3",
       "sources": [
         ".claude/skills/add-voice-mode/SKILL.md nc:dep"
       ]
@@ -249,7 +256,7 @@
       ]
     },
     "agent-browser": {
-      "version": "0.45.0",
+      "version": "0.45.1",
       "sources": [
         "container/cli-tools.json"
       ]
@@ -261,7 +268,7 @@
       ]
     },
     "livekit-server-sdk": {
-      "version": "2.19.1",
+      "version": "2.20.1",
       "sources": [
         ".claude/skills/add-voice-mode/SKILL.md nc:dep"
       ]

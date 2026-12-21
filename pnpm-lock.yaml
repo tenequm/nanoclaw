@@ -36,20 +36,20 @@ importers:
         specifier: 2.3.0
         version: 2.3.0(grammy@1.46.0)
       '@livekit/agents':
-        specifier: 1.11.1
-        version: 1.11.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5)
+        specifier: 1.12.1
+        version: 1.12.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5)
       '@livekit/agents-plugin-elevenlabs':
-        specifier: 1.11.1
-        version: 1.11.1(@livekit/agents@1.11.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.3)
+        specifier: 1.12.1
+        version: 1.12.1(@livekit/agents@1.12.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.3)
       '@livekit/agents-plugin-google':
-        specifier: 1.11.1
-        version: 1.11.1(@livekit/agents@1.11.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.3)(ws@8.22.1)(zod@4.6.5)
+        specifier: 1.12.1
+        version: 1.12.1(@livekit/agents@1.12.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.3)(ws@8.22.1)(zod@4.6.5)
       '@livekit/agents-plugin-openai':
-        specifier: 1.11.1
-        version: 1.11.1(@livekit/agents@1.11.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.3)(zod@4.6.5)
+        specifier: 1.12.1
+        version: 1.12.1(@livekit/agents@1.12.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.3)(zod@4.6.5)
       '@livekit/agents-plugin-silero':
-        specifier: 1.11.1
-        version: 1.11.1(@livekit/agents@1.11.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.3)
+        specifier: 1.12.1
+        version: 1.12.1(@livekit/agents@1.12.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.3)
       '@livekit/rtc-node':
         specifier: 1.2.3
         version: 1.2.3
@@ -383,6 +383,15 @@ packages:
       '@modelcontextprotocol/sdk':
         optional: true
 
+  '@google/genai@3.11.1':
+    resolution: {integrity: sha512-IhazjUofhgDthSIZ5ngWjjplLOKUnRO4O4yN6znAfyQiVA68EvssL0igPNWeYbkSdY06KbaTdcBfSIvJaiCfjA==}
+    engines: {node: '>=22.0.0'}
+    peerDependencies:
+      '@modelcontextprotocol/sdk': ^1.25.2
+    peerDependenciesMeta:
+      '@modelcontextprotocol/sdk':
+        optional: true
+
   '@grammyjs/auto-retry@2.0.2':
     resolution: {integrity: sha512-b4A4p5jlYDiQtW0c0FXYe11WMkYoiW+5rvOaDMCOk1h7Pu2SDl7B7gmFF8cthWCx2+M2nWLOsBxAgbBG4kKWYg==}
     engines: {node: '>=12.20.0 || >=14.13.1'}
@@ -613,33 +622,38 @@ packages:
   '@jsdevtools/ono@7.1.3':
     resolution: {integrity: sha512-4JQNk+3mVzK3xh2rqd6RB4J46qUR19azEHBneZyTZM+c456qOrbbM/5xcR8huNCCcbVt7+UmizG6GuUvPvKUYg==}
 
-  '@livekit/agents-plugin-elevenlabs@1.11.1':
-    resolution: {integrity: sha512-vDxUWkVLp9sVWsnC6rq40+YgxBEag5258vGrJyEeeiI/17kj0WPAHVA0WzsGmL/TKVN91D7sdBd4w6WIO4jUPw==}
+  '@livekit/agents-plugin-elevenlabs@1.12.1':
+    resolution: {integrity: sha512-KaEti7ZTXqtzH4VhGQpZZTH9EK2h1UTPtjiNWydDg+O/gZrA+dp0cKuc+dU3TsXOLYsIeTS3veBX/2nvOyez/g==}
+    engines: {node: '>=22'}
     peerDependencies:
-      '@livekit/agents': 1.11.1
+      '@livekit/agents': 1.12.1
       '@livekit/rtc-node': ^1.2.2
 
-  '@livekit/agents-plugin-google@1.11.1':
-    resolution: {integrity: sha512-h6nZhmaYrjVwgOrQOcx8KDeyd2xRQF7HinOwOn6wpRqG5lFdkTBW9MOkdW1SUkJQIKKaCV/ysyEwdsI2WIMhtw==}
+  '@livekit/agents-plugin-google@1.12.1':
+    resolution: {integrity: sha512-JfjGR0PoNT6rwaCBj5XoRv8F6x8Qyht3Hj9CeaI470U9SQhNpz/LwAQxZNrbiM4IP/Ey2g+hn0jS8dWqCnsplQ==}
+    engines: {node: '>=22'}
     peerDependencies:
-      '@livekit/agents': 1.11.1
+      '@livekit/agents': 1.12.1
       '@livekit/rtc-node': ^1.2.2
 
-  '@livekit/agents-plugin-openai@1.11.1':
-    resolution: {integrity: sha512-nV1oKigl3OVNXJvUzjK4L5BO4I9PZu6E7BV01UHg767SBMHjS/IxhO7NrnWAbPm4ff5XwTIItSYQVGN7EiwpeQ==}
+  '@livekit/agents-plugin-openai@1.12.1':
+    resolution: {integrity: sha512-Qit9Ygfa3WNoIAcvZynoOyVporyHcPuB3pvoQYZW4ALMJVfy+XQ21qnHP9zqIsgbmVVSgh1vpJodBbg6UaEB5Q==}
+    engines: {node: '>=22'}
     peerDependencies:
-      '@livekit/agents': 1.11.1
+      '@livekit/agents': 1.12.1
       '@livekit/rtc-node': ^1.2.2
       zod: ^3.25.76 || ^4.1.8
 
-  '@livekit/agents-plugin-silero@1.11.1':
-    resolution: {integrity: sha512-PqEKi5m65MNuhybrVx1QMTIFjgTTHlw7bGJkV1IZPcX+5GKaUq48iGgX+pV9vbdM5DXaXI36VYmu0PfiW+S+Pg==}
+  '@livekit/agents-plugin-silero@1.12.1':
+    resolution: {integrity: sha512-6BqTIwlCaZLj/wSAVHkc8N2mVpbLHKfPFXOE3/c5VSp852cT6wKjhgMNuQE7TlkI3oB24urByQSydGzgMBHFSQ==}
+    engines: {node: '>=22'}
     peerDependencies:
-      '@livekit/agents': 1.11.1
+      '@livekit/agents': 1.12.1
       '@livekit/rtc-node': ^1.2.2
 
-  '@livekit/agents@1.11.1':
-    resolution: {integrity: sha512-o9HQnkZx5WEF2P71MQBf4c5t/nzTNcAMc/z1l95FRXCCNBNATonyYzWgz9hz3CU65kmiJrKw30nk3vrUD1PK9g==}
+  '@livekit/agents@1.12.1':
+    resolution: {integrity: sha512-lxR3MEnwixwBDxqTy4ihtHpuYEXQOtAzDyuBEd+zcLuD+pTlT37z83erDQpqpNqLeFaxV63t/jEq+VTSnZyqnA==}
+    engines: {node: '>=22'}
     hasBin: true
     peerDependencies:
       '@livekit/rtc-node': ^1.2.2
@@ -2978,6 +2992,17 @@ snapshots:
       - supports-color
       - utf-8-validate
 
+  '@google/genai@3.11.1':
+    dependencies:
+      google-auth-library: 10.9.1
+      p-retry: 4.6.2
+      protobufjs: 7.6.6
+      ws: 8.22.1
+    transitivePeerDependencies:
+      - bufferutil
+      - supports-color
+      - utf-8-validate
+
   '@grammyjs/auto-retry@2.0.2(grammy@1.46.0)':
     dependencies:
       debug: 4.4.3
@@ -3138,9 +3163,9 @@ snapshots:
 
   '@jsdevtools/ono@7.1.3': {}
 
-  '@livekit/agents-plugin-elevenlabs@1.11.1(@livekit/agents@1.11.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.3)':
+  '@livekit/agents-plugin-elevenlabs@1.12.1(@livekit/agents@1.12.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.3)':
     dependencies:
-      '@livekit/agents': 1.11.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5)
+      '@livekit/agents': 1.12.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5)
       '@livekit/mutex': 1.1.1
       '@livekit/rtc-node': 1.2.3
       ws: 8.22.1
@@ -3148,10 +3173,10 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@livekit/agents-plugin-google@1.11.1(@livekit/agents@1.11.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.3)(ws@8.22.1)(zod@4.6.5)':
+  '@livekit/agents-plugin-google@1.12.1(@livekit/agents@1.12.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.3)(ws@8.22.1)(zod@4.6.5)':
     dependencies:
-      '@google/genai': 2.32.0
-      '@livekit/agents': 1.11.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5)
+      '@google/genai': 3.11.1
+      '@livekit/agents': 1.12.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5)
       '@livekit/mutex': 1.1.1
       '@livekit/rtc-node': 1.2.3
       '@types/json-schema': 7.0.15
@@ -3169,9 +3194,9 @@ snapshots:
       - ws
       - zod
 
-  '@livekit/agents-plugin-openai@1.11.1(@livekit/agents@1.11.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.3)(zod@4.6.5)':
+  '@livekit/agents-plugin-openai@1.12.1(@livekit/agents@1.12.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.3)(zod@4.6.5)':
     dependencies:
-      '@livekit/agents': 1.11.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5)
+      '@livekit/agents': 1.12.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5)
       '@livekit/rtc-node': 1.2.3
       openai: 6.49.0(ws@8.22.1)(zod@4.6.5)
       ws: 8.22.1
@@ -3183,9 +3208,9 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@livekit/agents-plugin-silero@1.11.1(@livekit/agents@1.11.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.3)':
+  '@livekit/agents-plugin-silero@1.12.1(@livekit/agents@1.12.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5))(@livekit/rtc-node@1.2.3)':
     dependencies:
-      '@livekit/agents': 1.11.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5)
+      '@livekit/agents': 1.12.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5)
       '@livekit/rtc-node': 1.2.3
       onnxruntime-node: 1.24.3
       ws: 8.22.1
@@ -3193,7 +3218,7 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@livekit/agents@1.11.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5)':
+  '@livekit/agents@1.12.1(@livekit/rtc-node@1.2.3)(@types/node@22.20.7)(typescript@6.0.3)(zod@4.6.5)':
     dependencies:
       '@bufbuild/protobuf': 1.10.1
       '@livekit/av': 10.1.0

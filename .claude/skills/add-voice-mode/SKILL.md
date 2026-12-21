@@ -125,12 +125,13 @@ or approved build-script policies.
 
 ```nc:dep
 @google/genai@2.32.0
-@livekit/agents@1.9.5
-@livekit/agents-plugin-elevenlabs@1.9.5
-@livekit/agents-plugin-google@1.9.5
-@livekit/agents-plugin-silero@1.9.5
-@livekit/rtc-node@1.2.1
-livekit-server-sdk@2.19.1
+@livekit/agents@1.12.1
+@livekit/agents-plugin-elevenlabs@1.12.1
+@livekit/agents-plugin-google@1.12.1
+@livekit/agents-plugin-openai@1.12.1
+@livekit/agents-plugin-silero@1.12.1
+@livekit/rtc-node@1.2.3
+livekit-server-sdk@2.20.1
 onnxruntime-node@1.24.3
 ws@8.22.1
 zod@4.6.5

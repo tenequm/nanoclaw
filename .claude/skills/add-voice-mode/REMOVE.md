@@ -106,7 +106,7 @@ voice adapter and need not be removed.
 ## 4. Remove dependencies only when unused
 
 For each of `@livekit/agents`, `@livekit/agents-plugin-elevenlabs`,
-`@livekit/agents-plugin-google`, `@livekit/agents-plugin-silero`,
+`@livekit/agents-plugin-google`, `@livekit/agents-plugin-openai`, `@livekit/agents-plugin-silero`,
 `@livekit/rtc-node`, `livekit-server-sdk`, `onnxruntime-node` and `zod`,
 inspect remaining imports with `rg` and consumers with `pnpm why <package>`.
 Use `pnpm remove <package>` only when no remaining source or dependency needs
