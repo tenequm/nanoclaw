@@ -15,6 +15,7 @@ import { configureFiles, createFileService, fileMetadata } from './files.js';
 import { ensureConversation, history } from './conversations.js';
 import { sendMessage, drainRoutingJobs, drainTranscriptions, recoverRoutingJobs, stopTranscriptions } from './send.js';
 import { log } from '../../log.js';
+import { readAppConfig } from './config.js';
 import { transcribeAudio } from '../../transcription.js';
 import { onEventAppended } from './log.js';
 import { deliver } from './deliver.js';
@@ -657,6 +658,53 @@ it('sends the recorder filename through the SDK and logs only bounded transcript
     expect(entries.includes(directory)).toBe(false);
   } finally {
     logs.forEach((spy) => spy.mockRestore());
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});
+
+it('uses Gemini for app and Telegram recordings with the live language hints and bounded errors', async () => {
+  const overlay = path.join(directory, 'voice.env');
+  const file = path.join(directory, 'telegram.ogg');
+  await writeFile(file, audioBytes);
+  await writeFile(
+    overlay,
+    'VOICE_TRANSCRIPTION_PROVIDER=gemini\nVOICE_MODE_GEMINI_API_KEY=fixture-only\nVOICE_MODE_LANGUAGES=es-ES,en-US,es-es\n',
+  );
+  vi.stubEnv('NANOCLAW_ENV_OVERLAY', overlay);
+  vi.stubEnv('VOICE_TRANSCRIPTION_PROVIDER', undefined);
+  vi.stubEnv('GOOGLE_GEMINI_BASE_URL', 'https://other.invalid');
+  vi.stubEnv('OPENAI_API_KEY', undefined);
+  const transport = vi.fn(async (_url: string, _init: RequestInit) =>
+    Response.json({ candidates: [{ content: { parts: [{ text: 'fixture transcript' }] } }] }),
+  );
+  vi.stubGlobal('fetch', transport);
+  const error = vi.spyOn(log, 'error').mockImplementation(() => {});
+  try {
+    expect(readAppConfig().transcriptionConfigured).toBe(true);
+    for (const [filename, mimeType] of [
+      ['voice.m4a', 'audio/m4a'],
+      [undefined, 'audio/ogg'],
+    ]) {
+      expect(await transcribeAudio(file, filename)).toBe('fixture transcript');
+      const [url, init] = transport.mock.lastCall!;
+      expect(new URL(url).origin).toBe('https://generativelanguage.googleapis.com');
+      expect(new URL(url).pathname).toContain('/models/gemini-transcribe-1:generateContent');
+      expect(JSON.parse(String(init.body))).toMatchObject({
+        contents: [{ parts: [{ inlineData: { mimeType, data: audioBytes.toString('base64') } }] }],
+        generationConfig: { audioTranscriptionConfig: { mode: 'VERBATIM', languageCodes: ['es-ES', 'en-US'] } },
+      });
+    }
+    transport.mockResolvedValueOnce(Response.json({ error: { message: 'private' } }, { status: 403 }));
+    expect(await transcribeAudio(file)).toBeNull();
+    expect(error).toHaveBeenCalledExactlyOnceWith('Gemini transcription failed', { reason: 'auth', status: 403 });
+    expect(await transcribeAudio(file, undefined, AbortSignal.abort())).toBeNull();
+    await writeFile(overlay, 'VOICE_TRANSCRIPTION_PROVIDER=gemini\nOPENAI_API_KEY=fixture-only\n');
+    expect(readAppConfig().transcriptionConfigured).toBe(false);
+    expect(await transcribeAudio(file)).toBeNull();
+    expect(transport).toHaveBeenCalledTimes(3);
+  } finally {
+    error.mockRestore();
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   }
