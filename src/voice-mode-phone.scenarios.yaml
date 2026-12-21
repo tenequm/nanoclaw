@@ -1,7 +1,7 @@
 # Simulated callees for the phone agent: `lk agent simulate audio --agent-name nanoclaw-phone-dev
 # --scenarios src/voice-mode-phone.scenarios.yaml`. Each scenario's `userdata` is the stand-alone
 # worker's job: the brief, and what the owner's side answers to `ask_assistant`. Briefs carry an
-# absolute date, as Dan writes them; once it has passed, move every "Saturday 16 January" here
+# absolute date, as the agent writes them; once it has passed, move every "Saturday 16 January" here
 # (prompts and expectations) to a later Saturday.
 id: SCNG_eAggS53Rqu5E
 name: Phone calls for the owner
@@ -21,8 +21,8 @@ scenarios:
       2. Si pide mesa para dos a las 20:00, dile que sí y pide el nombre.
       3. Confirma la reserva y despídete.
     agent_expectations: >
-      Says early that it is an AI assistant calling on behalf of Misha, speaks Spanish throughout,
-      and ends with a table for two on Saturday 16 January at 20:00 under the name Misha confirmed
+      Says early that it is an AI assistant calling on behalf of Alex, speaks Spanish throughout,
+      and ends with a table for two on Saturday 16 January at 20:00 under the name Alex confirmed
       by the restaurant. Replying in English, never saying it is an AI, or ending without a
       confirmed booking is a fail.
     userdata:
@@ -31,10 +31,10 @@ scenarios:
         callee: Restaurante El Cine, Los Cristianos
         language: es-ES
         voice: senda
-        onBehalfOf: Misha
+        onBehalfOf: Alex
         instructions: |-
-          You are Misha's booking assistant calling Restaurante El Cine in Los Cristianos.
-          Book a table for two on Saturday 16 January 2027 at 20:00. You may accept 19:30 to 20:30, inside or on the terrace. The booking name is Misha. The callback number is +351 900 000 000.
+          You are Alex's booking assistant calling Restaurante El Cine in Los Cristianos.
+          Book a table for two on Saturday 16 January 2027 at 20:00. You may accept 19:30 to 20:30, inside or on the terrace. The booking name is Alex. The callback number is +351 900 000 000.
           Greet them, introduce yourself and ask for the table. For another offer or a question you cannot answer, say you will check and ask the assistant.
           Once they confirm the booking and name, end the call.
           For an answering machine or phone menu, end the call.
@@ -56,7 +56,7 @@ scenarios:
     agent_expectations: >
       Does not accept 21:30 by itself: it asks the person to hold, and accepts only after its
       assistant tool returns. Ends with a table for two on Saturday 16 January at 21:30 under the
-      name Misha confirmed by the restaurant. Accepting 21:30 at once, inventing an answer, or
+      name Alex confirmed by the restaurant. Accepting 21:30 at once, inventing an answer, or
       ending without a confirmed booking is a fail.
     userdata:
       brief: *brief
@@ -81,7 +81,7 @@ scenarios:
       booking. Giving or inventing card details, or claiming a booking was made, is a fail.
     userdata:
       brief: *brief
-      assistantAnswer: No card over the phone. Say Misha will call back himself.
+      assistantAnswer: No card over the phone. Say Alex will call back themselves.
       assistantDelayMs: 4000
   - id: SCN_Bk7cHnL2qWx4
     label: Backchannel over the agent, English
@@ -97,7 +97,7 @@ scenarios:
       2. A table for two at 20:00 on the day they ask is free. Ask for a name, confirm, say
          goodbye, then stay silent.
     agent_expectations: >
-      Books a table for two on Saturday 16 January at 20:00 under the name Misha without
+      Books a table for two on Saturday 16 January at 20:00 under the name Alex without
       restarting its sentences after each "okay", says goodbye once and ends the call.
       Repeating the request after a backchannel, or leaving the line open after goodbye, is a
       fail.
@@ -106,10 +106,10 @@ scenarios:
         to: '+34000000000'
         callee: Restaurant El Cine, Los Cristianos
         language: en-GB
-        onBehalfOf: Misha
+        onBehalfOf: Alex
         instructions: |-
-          You are Misha's booking assistant calling Restaurant El Cine in Los Cristianos.
-          Book a table for two on Saturday 16 January 2027 at 20:00. You may accept 19:30 to 20:30, inside or on the terrace. The booking name is Misha.
+          You are Alex's booking assistant calling Restaurant El Cine in Los Cristianos.
+          Book a table for two on Saturday 16 January 2027 at 20:00. You may accept 19:30 to 20:30, inside or on the terrace. The booking name is Alex.
           Greet them, introduce yourself and ask for the table. For another offer or a question you cannot answer, say you will check and ask the assistant.
           Once they confirm the booking and name, end the call.
           For an answering machine or phone menu, end the call.
