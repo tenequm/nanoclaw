@@ -7368,6 +7368,13 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   // sample stacks: that blocks the loop another ~250 ms mid-call and slows the call's JS by ~15%
   // from then on. Set the variable to sample anyway; the job processes inherit it.
   process.env.LIVEKIT_AGENTS_LOOP_BLOCK_STACKS ??= 'never';
+  // Every job prepares agents-js's LiveKit Cloud trace pipeline with keys read from process.env, and
+  // logs an error per call without them; the job processes inherit these. Nothing uploads unless a
+  // session turns recording on, which no call does.
+  if (env.LIVEKIT_API_KEY && env.LIVEKIT_API_SECRET) {
+    process.env.LIVEKIT_API_KEY ??= env.LIVEKIT_API_KEY;
+    process.env.LIVEKIT_API_SECRET ??= env.LIVEKIT_API_SECRET;
+  }
   const keepDays = recordingDays(env.VOICE_MODE_RECORDINGS_DAYS);
   if (keepDays > 0) {
     const prune = () =>
