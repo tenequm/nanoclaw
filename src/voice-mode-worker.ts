@@ -3851,7 +3851,10 @@ interface PublishedVoiceTracks {
 }
 
 export interface RunCallDeps {
-  /** The worker's settings; read from .env in the job process, so secrets stay out of argv and process.env. */
+  /**
+   * The worker's settings; read from .env in the job process, so secrets stay out of argv and process.env,
+   * all but the LiveKit API key and secret, which the worker's entrypoint puts there for agents-js.
+   */
   env: Record<string, string | undefined>;
   fetchImpl?: typeof fetch;
   publishTracks(ctx: CallJob, meta: LiveKitJobMetadata): Promise<PublishedVoiceTracks>;
