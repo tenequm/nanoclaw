@@ -300,7 +300,16 @@ describe('setModel', () => {
     if (res.ok) throw new Error('expected failure');
     expect(res.reason).toBe('invalid-value');
     expect(res.detail?.field).toBe('model');
-    expect(res.detail?.allowed).toEqual(['sonnet', 'sonnet-5', 'opus', 'opus-5.5', 'fable', 'fable-5.2']);
+    expect(res.detail?.allowed).toEqual([
+      'sonnet',
+      'sonnet-5.5',
+      'sonnet-5',
+      'opus',
+      'opus-5.5',
+      'opus-5',
+      'fable',
+      'fable-5.2',
+    ]);
   });
 
   it('writes the resolved id and returns old/new labels', async () => {
@@ -308,8 +317,8 @@ describe('setModel', () => {
     const res = await setModel('ag-1', 'opus', OWNER);
     if (!res.ok) throw new Error('expected ok');
     expect(res.view.previous).toEqual({ id: 'claude-sonnet-5', label: 'Sonnet 5' });
-    expect(res.view.current).toEqual({ id: 'claude-opus-5', label: 'Opus 5' });
-    expect((await getContainerConfig('ag-1'))?.model).toBe('claude-opus-5');
+    expect(res.view.current).toEqual({ id: 'claude-opus-5-6', label: 'Opus 5.6' });
+    expect((await getContainerConfig('ag-1'))?.model).toBe('claude-opus-5-6');
   });
 
   it('instant-kills running containers with NO respawn (lazy)', async () => {
@@ -332,13 +341,13 @@ describe('setModel', () => {
     // The /model menu shows the current model as a tappable row, so re-picking
     // it is a normal misclick. Killing on a no-op destroyed the in-flight turn
     // (and its subagents) for no config change at all.
-    await updateContainerConfigScalars('ag-1', { model: 'claude-opus-5' });
+    await updateContainerConfigScalars('ag-1', { model: 'claude-opus-5-6' });
     await makeSession('s1', 'ag-1', 'active');
     mockIsContainerRunning.mockReturnValue(true);
 
     const res = await setModel('ag-1', 'opus', OWNER);
     if (!res.ok) throw new Error('expected ok');
-    expect(res.view.current.id).toBe('claude-opus-5');
+    expect(res.view.current.id).toBe('claude-opus-5-6');
     expect(res.view.containersKilled).toBe(0);
     expect(mockKillContainer).not.toHaveBeenCalled();
   });
@@ -441,8 +450,8 @@ describe('setConfigValue', () => {
     const res = await setConfigValue('ag-1', 'model', 'opus', OWNER);
     if (!res.ok) throw new Error('expected ok');
     expect(res.view.previousLabel).toBe('Fable 5.2');
-    expect(res.view.currentLabel).toBe('Opus 5');
-    expect(res.view.current).toBe('claude-opus-5');
+    expect(res.view.currentLabel).toBe('Opus 5.6');
+    expect(res.view.current).toBe('claude-opus-5-6');
   });
 
   it('instant-kills running containers with no respawn', async () => {
