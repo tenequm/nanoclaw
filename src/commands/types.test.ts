@@ -13,18 +13,18 @@ import {
 
 describe('resolveModelInput', () => {
   it('resolves catalog aliases to ids + labels', () => {
-    expect(resolveModelInput('opus')).toEqual({ ok: true, id: 'claude-opus-5', label: 'Opus 5' });
+    expect(resolveModelInput('opus')).toEqual({ ok: true, id: 'claude-opus-5-6', label: 'Opus 5.6' });
     expect(resolveModelInput('sonnet')).toEqual({ ok: true, id: 'claude-sonnet-5-6', label: 'Sonnet 5.6' });
     expect(resolveModelInput('sonnet-5.5')).toEqual({ ok: true, id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' });
     expect(resolveModelInput('sonnet-5')).toEqual({ ok: true, id: 'claude-sonnet-5', label: 'Sonnet 5' });
     expect(resolveModelInput('fable')).toEqual({ ok: true, id: 'claude-fable-5', label: 'Fable 5' });
     expect(resolveModelInput('opus-5.5')).toEqual({ ok: true, id: 'claude-opus-5-5', label: 'Opus 5.5' });
-    expect(resolveModelInput('opus-5.6')).toEqual({ ok: true, id: 'claude-opus-5-6', label: 'Opus 5.6' });
+    expect(resolveModelInput('opus-5')).toEqual({ ok: true, id: 'claude-opus-5', label: 'Opus 5' });
     expect(resolveModelInput('fable-5.2')).toEqual({ ok: true, id: 'claude-fable-5-2', label: 'Fable 5.2' });
   });
 
   it('is case-insensitive and trims whitespace on aliases', () => {
-    expect(resolveModelInput('  OPUS  ')).toEqual({ ok: true, id: 'claude-opus-5', label: 'Opus 5' });
+    expect(resolveModelInput('  OPUS  ')).toEqual({ ok: true, id: 'claude-opus-5-6', label: 'Opus 5.6' });
   });
 
   it('accepts a catalog id directly and labels it', () => {
@@ -109,9 +109,9 @@ describe('MODEL_CATALOG shape', () => {
       { alias: 'sonnet', label: 'Sonnet 5.6', id: 'claude-sonnet-5-6' },
       { alias: 'sonnet-5.5', label: 'Sonnet 5.5', id: 'claude-sonnet-5-5' },
       { alias: 'sonnet-5', label: 'Sonnet 5', id: 'claude-sonnet-5' },
-      { alias: 'opus', label: 'Opus 5', id: 'claude-opus-5' },
+      { alias: 'opus', label: 'Opus 5.6', id: 'claude-opus-5-6' },
       { alias: 'opus-5.5', label: 'Opus 5.5', id: 'claude-opus-5-5' },
-      { alias: 'opus-5.6', label: 'Opus 5.6', id: 'claude-opus-5-6' },
+      { alias: 'opus-5', label: 'Opus 5', id: 'claude-opus-5' },
       { alias: 'fable', label: 'Fable 5', id: 'claude-fable-5' },
       { alias: 'fable-5.2', label: 'Fable 5.2', id: 'claude-fable-5-2' },
     ]);

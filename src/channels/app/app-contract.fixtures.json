@@ -1707,16 +1707,16 @@
             "label": "Sonnet 5"
           },
           {
-            "id": "claude-opus-5",
-            "label": "Opus 5"
+            "id": "claude-opus-5-6",
+            "label": "Opus 5.6"
           },
           {
             "id": "claude-opus-5-5",
             "label": "Opus 5.5"
           },
           {
-            "id": "claude-opus-5-6",
-            "label": "Opus 5.6"
+            "id": "claude-opus-5",
+            "label": "Opus 5"
           },
           {
             "id": "claude-fable-5",
@@ -1741,8 +1741,8 @@
       "id": "ag_taylor",
       "name": "Taylor",
       "model": {
-        "id": "claude-opus-5",
-        "label": "Opus 5"
+        "id": "claude-opus-5-6",
+        "label": "Opus 5.6"
       },
       "defaultModel": {
         "id": "claude-sonnet-5-6",
@@ -1771,7 +1771,7 @@
         "error": "invalid_value",
         "message": "Choose a supported setting.",
         "field": "model",
-        "allowed": ["claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-opus-5", "claude-opus-5-5", "claude-opus-5-6", "claude-fable-5", "claude-fable-5-2"]
+        "allowed": ["claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-opus-5-6", "claude-opus-5-5", "claude-opus-5", "claude-fable-5", "claude-fable-5-2"]
       }
     },
     "invalidSettings": {

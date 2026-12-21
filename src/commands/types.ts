@@ -77,9 +77,9 @@ export const MODEL_CATALOG: readonly ModelCatalogEntry[] = [
   { alias: 'sonnet', label: 'Sonnet 5.6', id: 'claude-sonnet-5-6' },
   { alias: 'sonnet-5.5', label: 'Sonnet 5.5', id: 'claude-sonnet-5-5' },
   { alias: 'sonnet-5', label: 'Sonnet 5', id: 'claude-sonnet-5' },
-  { alias: 'opus', label: 'Opus 5', id: 'claude-opus-5' },
+  { alias: 'opus', label: 'Opus 5.6', id: 'claude-opus-5-6' },
   { alias: 'opus-5.5', label: 'Opus 5.5', id: 'claude-opus-5-5' },
-  { alias: 'opus-5.6', label: 'Opus 5.6', id: 'claude-opus-5-6' },
+  { alias: 'opus-5', label: 'Opus 5', id: 'claude-opus-5' },
   { alias: 'fable', label: 'Fable 5', id: 'claude-fable-5' },
   { alias: 'fable-5.2', label: 'Fable 5.2', id: 'claude-fable-5-2' },
 ] as const;
