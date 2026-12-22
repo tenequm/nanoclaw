@@ -132,7 +132,18 @@ type Call = { threadId: string | null; content: Record<string, unknown>; deliver
 function recordingAdapter(fail?: (threadId: string | null) => unknown): Call[] {
   const calls: Call[] = [];
   setDeliveryAdapter({
-    async deliver(_channelType, _platformId, threadId, _kind, content, files, _instance, deliveryId) {
+    async deliver(
+      _channelType,
+      _platformId,
+      threadId,
+      _kind,
+      content,
+      files,
+      _instance,
+      _inReplyTo,
+      _sourceId,
+      deliveryId,
+    ) {
       calls.push({ threadId, content: JSON.parse(content), deliveryId, files: files?.map((f) => f.filename) });
       const err = fail?.(threadId);
       if (err) throw err;

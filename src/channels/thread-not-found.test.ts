@@ -25,7 +25,9 @@ vi.mock('./chat-sdk-bridge.js', async (importOriginal) => ({
 }));
 vi.mock('../env.js', () => ({
   readEnvFile: (keys: string[]) =>
-    Object.fromEntries(keys.filter((k) => !k.endsWith('INSTANCES')).map((k) => [k, 'test-value'])),
+    Object.fromEntries(
+      keys.filter((k) => k.startsWith('SLACK_') && !k.endsWith('INSTANCES')).map((k) => [k, 'test-value']),
+    ),
 }));
 
 import { isSlackThreadNotFound } from './slack.js';
