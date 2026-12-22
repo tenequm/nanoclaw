@@ -79,6 +79,8 @@ export async function openStream(res: ServerResponse, machineId: string, epoch: 
       const rows = await db.all<{ seq: number; payload: string }>(
         `SELECT e.seq,e.payload FROM peer_events e
         LEFT JOIN peer_messages m ON m.row_id=e.message_row WHERE e.machine_id=? AND e.seq>? AND e.seq<=?
+        AND (e.kind NOT IN ('spawn','stop') OR EXISTS (
+          SELECT 1 FROM peer_operations o WHERE o.target=e.machine_id AND o.id=json_extract(e.payload,'$.id') AND o.deadline IS NOT NULL))
         AND (e.kind<>'message' OR (m.state NOT IN ('accepted','delivered','denied','expired','refused','dropped','unknown')
           AND (m.state<>'queued' OR m.expires_at>?))) ORDER BY e.seq LIMIT 100`,
         machineId,

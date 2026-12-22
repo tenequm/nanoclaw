@@ -37,7 +37,7 @@ interface Actor {
   remote?: RemoteSession;
   newHub?: { groupId: string; agentId: string };
 }
-async function actor(id: string): Promise<Actor> {
+export async function actor(id: string): Promise<Actor> {
   if (id.startsWith('ps_')) {
     const remote = await remoteById(id);
     if (!remote || remote.status === 'ended') fail(404, 'not_running', 'This peer is no longer running.');
@@ -91,7 +91,7 @@ async function createPairSession(id: string, groupId: string, agentId: string, r
     created_at: now,
   });
 }
-async function addressTarget(address: string, sender: Actor): Promise<Actor> {
+export async function addressTarget(address: string, sender: Actor): Promise<Actor> {
   if (!/^[a-z0-9][a-z0-9._-]{0,39}(@[a-z0-9][a-z0-9._-]{0,39}(:[a-z0-9][a-z0-9-]{0,15})?)?$/.test(address))
     fail(400, 'bad_address', 'Invalid target address.');
   const peers = await listPeers();
@@ -176,7 +176,7 @@ export async function announceEndpoint(id: string) {
   } catch (error) {
     if (!(error instanceof Error && 'body' in error)) throw error;
   }
-  if (!source && !prior) return;
+  if ((!source || !sessions.length) && !prior) return;
   const open = Boolean(source && sessions.length);
   const peer = source
     ? { address: source.address, kind: source.remote ? ('session' as const) : ('agent' as const) }
@@ -208,14 +208,7 @@ async function endpoint(source: Actor, receiver: RemoteSession, stopped: boolean
     );
     if (!row) throw new Error('Missing endpoint for a conversation at its hop limit');
   } else {
-    row = await db.get<{ id: string }>(
-      `INSERT INTO peer_endpoints(id,machine_id,actor,created_at) VALUES (?,?,?,?)
-      ON CONFLICT(machine_id,actor) DO UPDATE SET actor=excluded.actor RETURNING id`,
-      'pe_' + randomUUID(),
-      receiver.machine_id,
-      source.id,
-      Date.now(),
-    );
+    row = await mintEndpoint(source, receiver.machine_id);
     await db.run(
       'INSERT INTO peer_parties(endpoint_id,session_id) VALUES (?,?) ON CONFLICT DO NOTHING',
       row!.id,
@@ -223,8 +216,23 @@ async function endpoint(source: Actor, receiver: RemoteSession, stopped: boolean
     );
     await announceEndpoint(row!.id);
   }
+  return endpointRef(source, row!.id);
+}
+export async function mintEndpoint(source: Actor, machineId: string) {
+  const db = getDb();
+  const row = await db.get<{ id: string }>(
+    `INSERT INTO peer_endpoints(id,machine_id,actor,created_at) VALUES (?,?,?,?)
+      ON CONFLICT(machine_id,actor) DO UPDATE SET actor=excluded.actor RETURNING id`,
+    'pe_' + randomUUID(),
+    machineId,
+    source.id,
+    Date.now(),
+  );
+  return endpointRef(source, row!.id);
+}
+function endpointRef(source: Actor, id: string) {
   return {
-    id: row!.id,
+    id,
     peer: source.address,
     name: source.context && source.context !== 'peer' ? source.address + '-' + source.context : source.address,
   };
@@ -268,6 +276,7 @@ interface Send {
   mode: SendRequest['fromMode'] | null;
   failure: boolean;
   reply?: boolean;
+  launcher?: EndpointRef;
 }
 async function previous(scope: string, sourceId: string, hash: string) {
   const row = await getDb().get<MessageRow>(
@@ -331,7 +340,7 @@ export async function reserveAgentHop(source: Session, target: Session, outbound
     return 'allowed';
   });
 }
-async function queue(sender: Actor, target: Actor, scope: string, input: Send): Promise<SendResponse> {
+export async function queue(sender: Actor, target: Actor, scope: string, input: Send): Promise<SendResponse> {
   const db = getDb(),
     now = Date.now();
   checkedText(input.text);
@@ -439,7 +448,7 @@ async function queue(sender: Actor, target: Actor, scope: string, input: Send): 
         kind: 'message',
         id: input.id,
         session: target.remote.key,
-        endpoint: from!,
+        endpoint: input.launcher ?? from!,
         text: input.text,
         hopChain: chain,
         fromMode: input.mode,
@@ -536,6 +545,15 @@ function hopLimitError(result: SendResponse) {
     hop: result.message.hop,
   });
 }
+export async function chargeSend(machineId: string) {
+  const rate = await consumeRateLimit('peer-send:' + machineId, limits.machineRate.limit, limits.machineRate.windowMs);
+  if (!rate.allowed)
+    return new PeerError(429, {
+      error: 'rate_limited',
+      message: 'Machine send limit reached.',
+      retryAfter: rate.retryAfter,
+    });
+}
 export async function sendRemote(machineId: string, request: SendRequest) {
   const to = 'endpoint' in request.to ? ['endpoint', request.to.endpoint] : ['address', request.to.address];
   const hash = createHash('sha256')
@@ -546,17 +564,8 @@ export async function sendRemote(machineId: string, request: SendRequest) {
     const duplicate = await previous(machineId, request.id, hash);
     if (duplicate) return duplicate;
     await checkEpoch(machineId, request.epoch);
-    const rate = await consumeRateLimit(
-      'peer-send:' + machineId,
-      limits.machineRate.limit,
-      limits.machineRate.windowMs,
-    );
-    if (!rate.allowed)
-      return new PeerError(429, {
-        error: 'rate_limited',
-        message: 'Machine send limit reached.',
-        retryAfter: rate.retryAfter,
-      });
+    const limited = await chargeSend(machineId);
+    if (limited) return limited;
     try {
       return await db.transaction(async () => {
         checkedText(request.text);

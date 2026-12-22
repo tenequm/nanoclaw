@@ -1,3 +1,4 @@
+import { agentReport, sweepOperations } from './spawn.js';
 import { randomUUID } from 'node:crypto';
 import { log } from '../../log.js';
 import { getDb } from '../../db/connection.js';
@@ -112,6 +113,12 @@ export async function heartbeat(machineId: string, body: HeartbeatRequest) {
     if (body.cursor > head) fail(400, 'bad_cursor', 'Cursor exceeds the event log head.', { seq: head });
     const now = Date.now();
     await db.run('UPDATE peer_machines SET last_seen_at=? WHERE id=?', now, machineId);
+    if (body.spawn)
+      await db.run(
+        'UPDATE peer_machines SET spawn_projects=? WHERE id=? AND spawn_projects IS NOT NULL',
+        JSON.stringify(body.spawn.projects),
+        machineId,
+      );
     const live = await db.all<{ key: string; status: string }>(
       "SELECT key,status FROM peer_sessions WHERE machine_id=? AND status<>'ended'",
       machineId,
@@ -127,7 +134,7 @@ export async function heartbeat(machineId: string, body: HeartbeatRequest) {
       body.cursor,
     );
     for (const row of rows) await advanceDelivery(row, 'sent', null, now);
-    let changed = false;
+    let changed = Boolean(body.spawn);
     for (const s of live) {
       const status = reported.get(s.key);
       if (!reported.has(s.key)) {
@@ -159,6 +166,10 @@ export async function reports(machineId: string, body: ReportsRequest) {
     const results: ReportsResponse['results'] = [];
     for (const report of body.reports) {
       const { kind, id } = report;
+      if (report.kind === 'agent') {
+        results.push({ id, state: null, applied: await agentReport(machineId, report) });
+        continue;
+      }
       if (kind !== 'idle' && kind !== 'state') {
         results.push({ id, state: null, applied: false });
         continue;
@@ -195,6 +206,7 @@ export async function reports(machineId: string, body: ReportsRequest) {
 export async function sweepPeers(now = Date.now()) {
   const db = getDb();
   const changed = await db.transaction(async () => {
+    await sweepOperations(now);
     const offline = await db.run(
       `UPDATE peer_sessions SET status='offline' WHERE status IN ('idle','busy') AND machine_id IN
       (SELECT id FROM peer_machines WHERE last_seen_at<=?)`,

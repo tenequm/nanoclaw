@@ -119,6 +119,22 @@ registerMigration({
   },
 });
 
+registerMigration({
+  version: 6,
+  name: 'module:peer:agent-operations',
+  async up(db) {
+    await db.exec(`
+ ALTER TABLE peer_machines ADD COLUMN spawn_projects TEXT;
+ ALTER TABLE peer_sessions ADD COLUMN spawned_by TEXT;
+ CREATE TABLE peer_operations (
+ scope TEXT NOT NULL, id TEXT NOT NULL, target TEXT NOT NULL, sender TEXT, asking_key TEXT,
+ request TEXT NOT NULL, result TEXT NOT NULL, created_at INTEGER NOT NULL, deadline INTEGER,
+ taken INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(scope,id), UNIQUE(target,id));
+ CREATE INDEX peer_operations_due ON peer_operations(deadline) WHERE deadline IS NOT NULL;
+ `);
+  },
+});
+
 export class PeerError extends Error {
   constructor(
     readonly status: number,
@@ -351,6 +367,7 @@ export async function isMeshMember(agentId: string) {
   return Boolean(await getDb().get('SELECT 1 FROM mesh_members WHERE agent_group_id=?', agentId));
 }
 export interface RemoteSession {
+  spawned_by: string | null;
   anchor: string | null;
   successor: string | null;
   id: string;
@@ -399,7 +416,7 @@ export async function registerSession(
     const predecessor =
       !prior &&
       (await db.get<RemoteSession>(
-        `SELECT * FROM peer_sessions WHERE machine_id=? AND successor IS NULL AND status='ended'
+        `SELECT * FROM peer_sessions WHERE machine_id=? AND successor IS NULL AND status='ended' AND spawned_by IS NULL
       AND json_extract(registry_json,'$.sessionId')=?
       ORDER BY updated_at DESC,rowid DESC LIMIT 1`,
         machineId,
@@ -463,7 +480,22 @@ export async function registerSession(
     }
     const { refreshEndpoints } = await import('./lifecycle.js');
     await refreshEndpoints(id);
-    return { key, address: address(), name, project, machine: machine.name, status, registeredAt };
+    let spawnedBy = prior?.spawned_by;
+    if (request.spawn && !spawnedBy) {
+      const { completeLaunch } = await import('./spawn.js');
+      spawnedBy = await completeLaunch((await remoteById(id))!, request.spawn);
+      if (spawnedBy) await db.run('UPDATE peer_sessions SET spawned_by=? WHERE id=?', spawnedBy, id);
+    }
+    return {
+      key,
+      address: address(),
+      name,
+      project,
+      machine: machine.name,
+      status,
+      registeredAt,
+      ...(spawnedBy ? { spawnedBy } : {}),
+    };
   });
   meshChanged();
   return session;
@@ -499,11 +531,22 @@ export async function listPeers(): Promise<ListedPeer[]> {
     'idle' AS status,
     NULL AS lastSeen FROM mesh_members m JOIN agent_groups a ON a.id=m.agent_group_id`);
   const sessions = await db.all<ListedPeer>(`SELECT s.address,'session' AS kind,s.name,m.name AS machine,s.project,
-    s.status,m.last_seen_at AS lastSeen FROM peer_sessions s JOIN peer_machines m ON m.id=s.machine_id
+    s.status,s.spawned_by AS spawnedBy,m.last_seen_at AS lastSeen FROM peer_sessions s JOIN peer_machines m ON m.id=s.machine_id
     WHERE s.status<>'ended' AND m.revoked_at IS NULL`);
-  return [...agents.map(({ agentId, ...peer }) => ({ ...peer, status: agentStatus(agentId) })), ...sessions].sort(
-    (a, b) => a.address.localeCompare(b.address),
+  return [
+    ...agents.map(({ agentId, ...peer }) => ({ ...peer, status: agentStatus(agentId) })),
+    ...sessions.map(({ spawnedBy, ...peer }) => (spawnedBy ? { ...peer, spawnedBy } : peer)),
+  ].sort((a, b) => a.address.localeCompare(b.address));
+}
+export async function machineOffers() {
+  const rows = await getDb().all<{ name: string; last_seen_at: number; spawn_projects: string }>(
+    'SELECT name,last_seen_at,spawn_projects FROM peer_machines WHERE revoked_at IS NULL AND spawn_projects IS NOT NULL ORDER BY name',
   );
+  return rows.map((row) => ({
+    name: row.name,
+    status: row.last_seen_at > Date.now() - limits.offlineAfterMs ? ('online' as const) : ('offline' as const),
+    projects: JSON.parse(row.spawn_projects) as string[],
+  }));
 }
 export function checkedText(text: string) {
   if (!text.trim()) fail(400, 'empty_text', 'Write a non-empty message.');

@@ -86,7 +86,7 @@ async function machine(name: string) {
   expect(init.status).toBe(200);
   const epoch = ((await init.json()) as HelloResponse).epoch;
   const key = '42-1234abcd';
-  function putSession(session: string) {
+  function putSession(session: string, extra: Partial<SessionRegisterRequest> = {}) {
     const body: SessionRegisterRequest = {
       epoch,
       name: 'review',
@@ -97,6 +97,7 @@ async function machine(name: string) {
       entrypoint: 'test',
       claudeCode: 'test',
       startedAt: 0,
+      ...extra,
     };
     return call('PUT', '/peer/sessions/' + session, body);
   }
@@ -524,7 +525,7 @@ it('charges refused machine sends and refuses to end an unregistered key', async
 
 it('keeps the live owner and stream on a refused hello, and restores a lapsed owner only by hello', async () => {
   const a = await machine('epochs');
-  const features = ['agents', 'sessions', 'hop-limit'];
+  const features = ['agents', 'sessions', 'hop-limit', 'spawn'];
   expect(await (await fetch(base + '/peer/hello')).json()).toMatchObject({ features });
   expect(await (await a.call('POST', '/peer/hello', hello)).json()).toMatchObject({ features });
   const stream = await a.replay();
@@ -766,4 +767,202 @@ it('shares live directory and event head reads across idle streams and refreshes
     vi.useRealTimers();
     vi.restoreAllMocks();
   }
+});
+
+async function fleet() {
+  const asker = await machine('desk'),
+    host = await machine('worker');
+  const by = await asker.register();
+  const offer = { ...hello, capabilities: ['spawn'], spawn: { projects: ['sample'] } };
+  const enabled = await host.call('POST', '/peer/hello', offer);
+  expect(await enabled.json()).toMatchObject({ features: expect.arrayContaining(['spawn']) });
+  const request = {
+    epoch: 1,
+    id: randomUUID(),
+    from: { session: asker.key },
+    machine: 'worker',
+    name: 'task',
+    project: 'other',
+    model: null,
+    brief: 'Inspect tests',
+    fromMode: 'prompting',
+  };
+  const spawn = async (changes = {}) => (await asker.call('POST', '/peer/spawns', { ...request, ...changes })).json();
+  const report = async (id: string, state = 'starting', source = host, extra = {}) => {
+    const response = await source.call('POST', '/peer/reports', {
+      epoch: 1,
+      reports: [{ kind: 'agent', id, state, reason: null, message: null, known: [], kept: null, at: 1, ...extra }],
+    });
+    return ((await response.json()) as { results: unknown[] }).results[0];
+  };
+  const events = async (source = host) => {
+    const stream = await source.replay();
+    const rows = await stream.through('synchronized');
+    await stream.close();
+    return rows;
+  };
+  const register = async (id = request.id, key = host.key, source = host) => {
+    const response = await source.putSession(key, { spawn: { id, by: 'ignored' }, name: 'task', sessionId: key });
+    expect(response.status).toBe(200);
+    return ((await response.json()) as SessionRegisterResponse).session;
+  };
+  const stop = async (address: string, id = randomUUID()) =>
+    (await asker.call('POST', '/peer/stops', { epoch: 1, id, from: request.from, address })).json();
+  return { asker, host, by, offer, request, spawn, stop, report, events, register };
+}
+
+it('publishes offers independently of filters, refreshes them and refuses unavailable machines and invalid briefs', async () => {
+  const { asker, host, offer, spawn, request } = await fleet();
+  const directory = async () => (await asker.call('GET', '/peer/peers?project=absent')).json();
+  expect(await directory()).toMatchObject({
+    peers: [],
+    machines: [{ name: 'worker', status: 'online', projects: ['sample'] }],
+  });
+  await host.call('POST', '/peer/heartbeat', { epoch: 1, cursor: 0, sessions: [], spawn: { projects: ['changed'] } });
+  expect(await directory()).toMatchObject({ machines: [{ projects: ['changed'] }] });
+  await host.call('POST', '/peer/hello', hello);
+  expect(await directory()).toMatchObject({ machines: [] });
+  expect(await spawn()).toMatchObject({ error: 'spawn_unsupported' });
+  await host.call('POST', '/peer/hello', offer);
+  expect(await spawn({ brief: ' /test' })).toMatchObject({ error: 'slash_command' });
+  expect(await spawn({ brief: 'é'.repeat(16385) })).toMatchObject({ error: 'too_large' });
+  expect(await spawn({ machine: 'absent' })).toMatchObject({ error: 'machine_not_found' });
+  await getDb().run('UPDATE peer_machines SET last_seen_at=0 WHERE id=?', host.id);
+  expect(await directory()).toMatchObject({ machines: [{ status: 'offline' }] });
+  expect(await spawn()).toMatchObject({ error: 'machine_offline' });
+  expect(await eventHead()).toBe(0);
+  await getDb().run('UPDATE device_auth_rate_limits SET count=60 WHERE bucket_key=?', 'peer-send:' + asker.id);
+  expect((await asker.call('POST', '/peer/spawns', request)).status).toBe(429);
+});
+
+it('retries lost POST and register answers with one charge, one endpoint and one brief, only on the chosen machine', async () => {
+  const { spawn, request, report, events, register, asker, host, by, stop } = await fleet();
+  const { id } = request;
+  await spawn();
+  expect(await spawn({ fromMode: null })).toMatchObject({ result: { state: 'pending' } });
+  expect(await spawn({ brief: 'different' })).toMatchObject({ error: 'id_conflict' });
+  expect(
+    await getDb().get('SELECT count FROM device_auth_rate_limits WHERE bucket_key=?', 'peer-send:' + asker.id),
+  ).toEqual({ count: 1 });
+  const initial = await events();
+  expect(initial.map((e) => e.kind)).toEqual(['spawn', 'status', 'synchronized']);
+  const launch = initial.find((e) => e.kind === 'spawn')!;
+  expect(launch.expiresAt - launch.createdAt).toBe(40000);
+  expect(launch.launcher.name).toBe(by);
+  expect(await report(id, 'starting', asker)).toEqual({ applied: false, state: null, id });
+  expect(await report(id)).toMatchObject({ applied: true });
+  await register(id, '123-00000000', asker);
+  expect(await spawn()).toMatchObject({ result: { state: 'pending' } });
+  const agent = await register();
+  expect(await register()).toEqual(agent);
+  expect(await spawn()).toMatchObject({ result: { state: 'started', address: agent.address } });
+  const replay = await events();
+  expect(replay.filter((e) => e.kind === 'spawn')).toHaveLength(0);
+  expect(replay.filter((e) => e.kind === 'message')).toMatchObject([
+    { endpoint: launch.launcher, text: request.brief, hop: { count: 1 }, fromMode: 'prompting' },
+  ]);
+  expect(replay).toContainEqual(
+    expect.objectContaining({ kind: 'status', peer: expect.objectContaining({ spawnedBy: by }) }),
+  );
+  expect(await report(id)).toMatchObject({ applied: false });
+  expect(await stop(by)).toMatchObject({ error: 'bad_address' });
+  expect(await stop(await host.register('777-aaaa0000'))).toMatchObject({ error: 'not_spawned' });
+  const close = randomUUID();
+  await stop(agent.address, close);
+  expect(await events()).toContainEqual(expect.objectContaining({ kind: 'stop', session: host.key }));
+  expect(await report(close)).toMatchObject({ applied: true });
+  expect(await report(close, 'stopped', host, { kept: '/work/sample' })).toMatchObject({ applied: true });
+  expect(await stop(agent.address, close)).toMatchObject({ result: { state: 'stopped', kept: '/work/sample' } });
+  expect((await events()).some((e) => e.kind === 'stop')).toBe(false);
+  await host.call('POST', '/peer/sessions/' + host.key + '/end', { epoch: 1, reason: 'exited' });
+  await host.putSession('888-aaaa1111', { sessionId: host.key });
+  expect(
+    await getDb().get('SELECT successor FROM peer_sessions WHERE machine_id=? AND key=?', host.id, host.key),
+  ).toEqual({ successor: null });
+});
+
+it('uses hub time for first and repeated starting and supersedes a timeout with a late register', async () => {
+  const { spawn, report, request, events, asker, register } = await fleet();
+  const lost = randomUUID();
+  await spawn({ id: lost });
+  await getDb().run('UPDATE peer_operations SET deadline=? WHERE id=?', Date.now(), lost);
+  expect(await report(lost)).toMatchObject({ applied: false });
+  expect(await spawn({ id: lost })).toMatchObject({ result: { reason: 'not_started' } });
+  const { id } = request;
+  await spawn();
+  expect(await report(id)).toMatchObject({ applied: true });
+  const { created_at } = (await getDb().get<{ created_at: number }>(
+    'SELECT created_at FROM peer_operations WHERE id=?',
+    id,
+  ))!;
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(created_at + 40000);
+  try {
+    expect(await report(id)).toMatchObject({ applied: true });
+  } finally {
+    clock.mockRestore();
+  }
+  await sweepPeers(created_at + 120000);
+  expect(await report(id)).toMatchObject({ applied: false });
+  expect(await spawn()).toMatchObject({ result: { reason: 'timed_out' } });
+  await register();
+  expect((await events(asker)).filter((e) => e.kind === 'agent')).toMatchObject([
+    { id: lost, reason: 'not_started' },
+    { id, reason: 'timed_out' },
+    { id, state: 'started', reason: null },
+  ]);
+});
+
+it('registers after launcher exit, sends one cleanup stop and never delivers the brief', async () => {
+  const { spawn, report, request, events, asker, register, host } = await fleet();
+  await spawn();
+  await report(request.id);
+  await asker.call('POST', '/peer/sessions/' + asker.key + '/end', { epoch: 1, reason: 'exited' });
+  await register();
+  await register();
+  const replay = await events();
+  expect(replay.filter((e) => e.kind === 'stop')).toMatchObject([{ session: host.key }]);
+  expect(replay.some((e) => e.kind === 'message')).toBe(false);
+  expect(await spawn()).toMatchObject({ result: { reason: 'launcher_gone' } });
+});
+
+it('keeps same-name launches distinct, passes project decisions through and records local agents', async () => {
+  const { spawn, report, request, events, register, host, stop } = await fleet();
+  const other = randomUUID();
+  await Promise.all([spawn(), spawn({ id: other })]);
+  await report(request.id);
+  await report(other);
+  const first = await register();
+  const second = await register(other, '55-23456789');
+  expect(second.address).not.toEqual(first.address);
+  const refused = randomUUID();
+  await spawn({ id: refused });
+  await report(refused);
+  const failure = { reason: 'unknown_project', message: 'Unknown project.', known: ['sample'] };
+  expect(await report(refused, 'failed', host, failure)).toMatchObject({ applied: true });
+  expect(await report(refused, 'failed', host, failure)).toMatchObject({ applied: false });
+  expect(await spawn({ id: refused })).toMatchObject({ result: failure });
+  const local = await register(randomUUID(), '44-22222222');
+  expect(await events()).toContainEqual(
+    expect.objectContaining({
+      kind: 'status',
+      peer: expect.objectContaining({ address: local.address, spawnedBy: 'ignored' }),
+    }),
+  );
+  const close = randomUUID();
+  await stop(local.address, close);
+  await report(close);
+  await sweepPeers(Date.now() + 120001);
+  expect(await stop(local.address, close)).toMatchObject({ result: { reason: 'timed_out' } });
+  await report(close, 'stopped');
+  expect(await stop(local.address, close)).toMatchObject({ result: { state: 'stopped', reason: null } });
+});
+
+it('expires requests when the target disappears before taking them', async () => {
+  const { host, spawn, request, events, asker } = await fleet();
+  await spawn();
+  await revokeMachine(host.id);
+  await sweepPeers(Date.now() + 40001);
+  expect((await events(asker)).filter((e) => e.kind === 'agent')).toMatchObject([
+    { id: request.id, reason: 'not_started' },
+  ]);
 });

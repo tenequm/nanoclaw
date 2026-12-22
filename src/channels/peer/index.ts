@@ -18,11 +18,11 @@ import {
   getMachine,
   limits,
   listPeers,
+  machineOffers,
   meshChanged,
   PeerError,
   PEER_PROTOCOL,
   registerSession,
-  streamRevision,
   refreshAgentStatus,
   remoteSession,
   verifyPeerRequest,
@@ -31,6 +31,7 @@ import { drainInbound, routeAgentPeer, sendRemote } from './routing.js';
 import { endRemote, heartbeat, reports, resetHops, sweepPeers } from './lifecycle.js';
 import { closeStreams, currentStream, liveEpoch, openStream } from './stream.js';
 import type { HelloRequest, PeerSchemas } from './types.js';
+import { requestOperation } from './spawn.js';
 import './agent-docs.js';
 
 const ajv = new Ajv2020({ strict: false, validateFormats: false }).addSchema(requests, 'peer');
@@ -56,7 +57,7 @@ function helloInfo() {
   return {
     protocol: PEER_PROTOCOL,
     minProtocol: PEER_PROTOCOL,
-    features: ['agents', 'sessions', 'hop-limit'],
+    features: ['agents', 'sessions', 'hop-limit', 'spawn'],
     serverTime: Date.now(),
   };
 }
@@ -75,11 +76,12 @@ async function hello(machineId: string, body: HelloRequest) {
       fail(409, 'machine_in_use', 'Machine already has an active daemon.', { epoch: machine.epoch });
     const epoch = reconnect ? machine.epoch : machine.epoch + 1;
     await db.run(
-      'UPDATE peer_machines SET epoch=?,instance=?,epoch_seen_at=?,last_seen_at=? WHERE id=?',
+      'UPDATE peer_machines SET epoch=?,instance=?,epoch_seen_at=?,last_seen_at=?,spawn_projects=? WHERE id=?',
       epoch,
       body.instance,
       now,
       now,
+      body.capabilities.includes('spawn') ? JSON.stringify(body.spawn?.projects ?? []) : null,
       machine.id,
     );
     const logId = await db.get<{ id: string }>('SELECT id FROM peer_log');
@@ -96,7 +98,7 @@ async function hello(machineId: string, body: HelloRequest) {
       },
     };
   });
-  streamRevision.directory++;
+  meshChanged();
   old?.close(
     old.epoch === response.epoch
       ? undefined
@@ -143,6 +145,7 @@ export async function dispatchPeer(req: IncomingMessage, res: ServerResponse, po
         )
           fail(400, 'bad_request', 'Invalid directory filter.');
         return json(res, 200, {
+          machines: await machineOffers(),
           peers: (await listPeers()).filter(
             (p) => (!project || p.project === project) && (!name || p.machine === name),
           ),
@@ -168,6 +171,31 @@ export async function dispatchPeer(req: IncomingMessage, res: ServerResponse, po
       return json(res, 200, await heartbeat(machine.id, decode('HeartbeatRequest', body)));
     if (path === '/peer/reports' && method === 'POST')
       return json(res, 200, await reports(machine.id, decode('ReportsRequest', body)));
+    if (method === 'POST' && (path === '/peer/spawns' || path === '/peer/stops')) {
+      if (path === '/peer/spawns') {
+        const {
+          epoch,
+          from,
+          id,
+          machine: target,
+          project,
+          name,
+          model,
+          brief,
+          fromMode,
+        } = decode('SpawnRequest', body);
+        return json(res, 200, {
+          result: await requestOperation(
+            { id, machine: target, project, name, model, brief, fromMode },
+            { machineId: machine.id, epoch, key: from.session },
+          ),
+        });
+      }
+      const { epoch, from, id, address } = decode('StopRequest', body);
+      return json(res, 200, {
+        result: await requestOperation({ id, address }, { machineId: machine.id, epoch, key: from.session }),
+      });
+    }
     if (path === '/peer/messages' && method === 'POST') {
       return json(res, 200, await sendRemote(machine.id, decode('SendRequest', body)));
     }
@@ -175,6 +203,14 @@ export async function dispatchPeer(req: IncomingMessage, res: ServerResponse, po
     if (session) {
       const [, key, action] = session;
       if (!action && method === 'PUT') {
+        // A bad optional launch annotation must never prevent session registration.
+        if (
+          body &&
+          typeof body === 'object' &&
+          'spawn' in body &&
+          !ajv.validate('peer#/components/schemas/SessionRegisterRequest/properties/spawn', body.spawn)
+        )
+          delete body.spawn;
         const value = await registerSession(machine.id, key, decode('SessionRegisterRequest', body));
         return json(res, 200, { session: value });
       }
