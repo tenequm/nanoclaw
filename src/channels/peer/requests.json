@@ -113,8 +113,20 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          "clients": {
+            "description": "The clients this machine can run an agent in, claude first; absent means claude only (A7).",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpawnClient"
+            }
           }
         }
+      },
+      "SpawnClient": {
+        "description": "The coding agent a launch runs (A7; agy is A8).",
+        "type": "string",
+        "x-amesh-open": true
       },
       "SessionRegisterRequest": {
         "type": "object",
@@ -483,7 +495,7 @@
         }
       },
       "AgentReason": {
-        "description": "unknown_project and not_trusted (the folder is not offered; known lists the offer), limit\n(as many launched agents run as the machine allows), launch_failed (Claude Code refused or\nno session appeared; message carries its text), stop_failed; from the hub, launcher_gone (the\nagent came up but its launcher had ended, so it is closed again), not_started (the\ntarget took no launch or close before expiresAt, and it will not happen) and timed_out (taken,\nbut no outcome in time; it may still happen).",
+        "description": "unknown_project and not_trusted (the folder is not offered; known lists the offer), limit\n(as many launched agents run as the machine allows), launch_failed (the client refused or\nno session appeared; message carries its text), stop_failed; from the hub, launcher_gone (the\nagent came up but its launcher had ended, so it is closed again), not_started (the\ntarget took no launch or close before expiresAt, and it will not happen) and timed_out (taken,\nbut no outcome in time; it may still happen).",
         "type": "string",
         "x-amesh-open": true
       },
@@ -666,7 +678,11 @@
               "null"
             ],
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/\\[\\]-]{0,99}$",
-            "description": "Passed to Claude Code as it is; null leaves the machine's default."
+            "description": "Passed to the client as it is; null leaves the machine's default."
+          },
+          "client": {
+            "$ref": "#/components/schemas/SpawnClient",
+            "description": "Absent means claude. Another client goes only to a hub that serves spawn-clients (A7)."
           },
           "brief": {
             "type": "string",

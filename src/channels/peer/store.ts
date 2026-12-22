@@ -9,7 +9,15 @@ import { registerMigration } from '../../db/migrations/index.js';
 import { clientAddress } from '../../modules/device-auth/gate.js';
 import { enforceRateLimit } from '../../modules/device-auth/verify.js';
 import { parseAuthorization, verifyRequestSignature } from '../app/contract.js';
-import type { ErrorBody, ErrorCode, Peer, SessionInfo, SessionRegisterRequest } from './types.js';
+import {
+  SpawnClient,
+  type ErrorBody,
+  type ErrorCode,
+  type Peer,
+  type SessionInfo,
+  type SessionRegisterRequest,
+  type SpawnOffer,
+} from './types.js';
 
 export const PEER_PROTOCOL = 1;
 export const limits = {
@@ -133,6 +141,14 @@ registerMigration({
       CREATE INDEX peer_operations_due ON peer_operations(deadline) WHERE deadline IS NOT NULL;
       CREATE INDEX peer_operations_id ON peer_operations(id);
     `);
+  },
+});
+
+registerMigration({
+  version: 7,
+  name: 'module:peer:spawn-clients',
+  async up(db) {
+    await db.exec(`ALTER TABLE peer_machines ADD COLUMN spawn_clients TEXT NOT NULL DEFAULT '["claude"]'`);
   },
 });
 
@@ -542,14 +558,18 @@ export async function listPeers(): Promise<ListedPeer[]> {
 export function isOnline(lastSeenAt: number | null) {
   return lastSeenAt !== null && lastSeenAt > Date.now() - limits.offlineAfterMs;
 }
+export function offerColumns(spawn?: SpawnOffer) {
+  return [JSON.stringify(spawn?.projects ?? []), JSON.stringify(spawn?.clients ?? [SpawnClient.claude])];
+}
 export async function machineOffers() {
-  const rows = await getDb().all<{ name: string; last_seen_at: number; spawn_projects: string }>(
-    'SELECT name,last_seen_at,spawn_projects FROM peer_machines WHERE revoked_at IS NULL AND spawn_projects IS NOT NULL ORDER BY name',
+  const rows = await getDb().all<{ name: string; last_seen_at: number; spawn_projects: string; spawn_clients: string }>(
+    'SELECT name,last_seen_at,spawn_projects,spawn_clients FROM peer_machines WHERE revoked_at IS NULL AND spawn_projects IS NOT NULL ORDER BY name',
   );
   return rows.map((row) => ({
     name: row.name,
     status: isOnline(row.last_seen_at) ? ('online' as const) : ('offline' as const),
     projects: JSON.parse(row.spawn_projects) as string[],
+    clients: JSON.parse(row.spawn_clients) as string[],
   }));
 }
 export function checkedText(text: string) {

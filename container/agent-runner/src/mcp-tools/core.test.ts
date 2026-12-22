@@ -496,15 +496,19 @@ it('asks a peer by text without waiting or posting in the bound human chat', asy
   ]);
 });
 
-it('includes launchers and only lists projects on request', async () => {
+it('includes launchers and clients and only lists projects on request', async () => {
   const { listPeers } = await import('./core.js');
   const db = getInboundDb();
   db.prepare("INSERT INTO mesh_peers VALUES ('review@repo:node','session','node','repo','idle',NULL)").run();
   db.prepare("INSERT INTO mesh_launchers VALUES ('review@repo:node','lead')").run();
   db.prepare("INSERT INTO mesh_machines VALUES ('node','online',?)").run(JSON.stringify(['repo']));
   const list = async (args: Record<string, unknown>) => JSON.parse(String((await listPeers.handler(args)).content[0].text));
-  expect((await list({})).machines).toEqual([{ name: 'node', status: 'online' }]);
+  const clients = ['claude', 'codex'];
+  db.prepare("INSERT INTO mesh_machine_clients VALUES ('node',?)").run(JSON.stringify(clients));
+  expect((await list({})).machines).toEqual([{ name: 'node', status: 'online', clients }]);
   expect(await list({ projects: true })).toMatchObject({
-    peers: [{ spawned_by: 'lead' }], machines: [{ projects: ['repo'] }],
+    peers: [{ spawned_by: 'lead' }], machines: [{ projects: ['repo'], clients }],
   });
+  db.exec('DROP TABLE mesh_machine_clients');
+  expect((await list({})).machines).toEqual([{ name: 'node', status: 'online', clients: ['claude'] }]);
 });

@@ -3,7 +3,16 @@ import { log } from '../../log.js';
 import { getDb } from '../../db/connection.js';
 import { appendEvent, announceEndpoint, type MessageRow } from './routing.js';
 import { agentReport, sweepOperations } from './spawn.js';
-import { checkEpoch, fail, limits, meshChanged, remoteById, remoteSession, streamRevision } from './store.js';
+import {
+  checkEpoch,
+  fail,
+  limits,
+  meshChanged,
+  offerColumns,
+  remoteById,
+  remoteSession,
+  streamRevision,
+} from './store.js';
 import type { DeliveryState, HeartbeatRequest, ReportsRequest, ReportsResponse, SendResponse } from './types.js';
 
 export async function queueNotice(hub: string, remote: string, text: string, channel = 'peer') {
@@ -115,8 +124,8 @@ export async function heartbeat(machineId: string, body: HeartbeatRequest) {
     await db.run('UPDATE peer_machines SET last_seen_at=? WHERE id=?', now, machineId);
     if (body.spawn)
       await db.run(
-        'UPDATE peer_machines SET spawn_projects=? WHERE id=? AND spawn_projects IS NOT NULL',
-        JSON.stringify(body.spawn.projects),
+        'UPDATE peer_machines SET spawn_projects=?,spawn_clients=? WHERE id=? AND spawn_projects IS NOT NULL',
+        ...offerColumns(body.spawn),
         machineId,
       );
     const live = await db.all<{ key: string; status: string }>(

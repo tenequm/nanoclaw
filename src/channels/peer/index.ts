@@ -23,6 +23,7 @@ import {
   listPeers,
   machineOffers,
   meshChanged,
+  offerColumns,
   PeerError,
   PEER_PROTOCOL,
   registerSession,
@@ -33,7 +34,7 @@ import {
 import { agentMode, drainInbound, routeAgentPeer, sendRemote } from './routing.js';
 import { endRemote, heartbeat, reports, resetHops, sweepPeers } from './lifecycle.js';
 import { closeStreams, currentStream, liveEpoch, openStream } from './stream.js';
-import type { HelloRequest, PeerSchemas } from './types.js';
+import { SpawnClient, type HelloRequest, type PeerSchemas } from './types.js';
 import { refuseTool, requestOperation } from './spawn.js';
 import './agent-docs.js';
 
@@ -60,7 +61,7 @@ function helloInfo() {
   return {
     protocol: PEER_PROTOCOL,
     minProtocol: PEER_PROTOCOL,
-    features: ['agents', 'sessions', 'hop-limit', 'spawn'],
+    features: ['agents', 'sessions', 'hop-limit', 'spawn', 'spawn-clients'],
     serverTime: Date.now(),
   };
 }
@@ -78,13 +79,15 @@ async function hello(machineId: string, body: HelloRequest) {
     if (live && !reconnect && !body.takeover)
       fail(409, 'machine_in_use', 'Machine already has an active daemon.', { epoch: machine.epoch });
     const epoch = reconnect ? machine.epoch : machine.epoch + 1;
+    const [projects, clients] = offerColumns(body.spawn);
     await db.run(
-      'UPDATE peer_machines SET epoch=?,instance=?,epoch_seen_at=?,last_seen_at=?,spawn_projects=? WHERE id=?',
+      'UPDATE peer_machines SET epoch=?,instance=?,epoch_seen_at=?,last_seen_at=?,spawn_projects=?,spawn_clients=? WHERE id=?',
       epoch,
       body.instance,
       now,
       now,
-      body.capabilities.includes('spawn') ? JSON.stringify(body.spawn?.projects ?? []) : null,
+      body.capabilities.includes('spawn') ? projects : null,
+      clients,
       machine.id,
     );
     const logId = await db.get<{ id: string }>('SELECT id FROM peer_log');
@@ -300,18 +303,23 @@ const launchArgs = z.object({
   project: z.string().min(1).max(100),
   name: z.string().min(1).max(40),
   brief: z.string().min(1),
+  client: z.enum(SpawnClient).optional(),
   model: z.string().regex(new RegExp(requests.components.schemas.SpawnRequest.properties.model.pattern)).optional(),
 });
-const closeArgs = z.object({ address: z.string().min(1).max(100) });
+const operationArgs = {
+  spawn_agent: launchArgs,
+  spawn_agent_with_client: launchArgs.required({ client: true }),
+  stop_agent: z.object({ address: z.string().min(1).max(100) }),
+};
 
-for (const action of ['spawn_agent', 'stop_agent'] as const) {
+for (const action of ['spawn_agent', 'spawn_agent_with_client', 'stop_agent'] as const) {
   registerDeliveryAction(
     action,
     async (content, session, outbound) => {
       if (!outbound) throw new Error(action + ' needs its outbound row');
       const { id, timestamp } = outbound;
       const caller = { sessionId: session.id, askedAt: timestamp ? Date.parse(timestamp) : Date.now() };
-      const args = (action === 'spawn_agent' ? launchArgs : closeArgs).safeParse(content);
+      const args = operationArgs[action].safeParse(content);
       // The runner checks both before it writes the row.
       if (!args.success || !ajv.validate('peer#/components/schemas/Uuid', id))
         throw new Error('Invalid ' + action + ' request');

@@ -154,16 +154,26 @@ export interface MeshMachineRecord {
   name: string;
   status: 'online' | 'offline';
   projects: string[];
+  clients?: string[];
+}
+
+export function parseMachineNames(value: unknown): string[] {
+  const names = typeof value === 'string' ? JSON.parse(value) : value;
+  if (!Array.isArray(names) || !names.every((name) => typeof name === 'string'))
+    throw new Error('Invalid machine projects or clients');
+  return names;
 }
 
 export function parseMeshMachineRecord(value: unknown): MeshMachineRecord {
   if (!value || typeof value !== 'object' || !('projects' in value)) throw new Error('Invalid machine offer');
-  const { projects, ...fields } = value;
+  const { projects, clients, ...fields } = value as { projects: unknown; clients?: unknown };
   const row = strictRecord(fields, 'MeshMachineRecord', ['name', 'status']);
-  const names = typeof projects === 'string' ? JSON.parse(projects) : projects;
-  if (!Array.isArray(names) || !names.every((name) => typeof name === 'string'))
-    throw new Error('Invalid machine projects');
-  return { name: text(row, 'name'), status: oneOf(row, 'status', ['online', 'offline']), projects: names };
+  return {
+    name: text(row, 'name'),
+    status: oneOf(row, 'status', ['online', 'offline']),
+    projects: parseMachineNames(projects),
+    ...(clients == null ? {} : { clients: parseMachineNames(clients) }),
+  };
 }
 
 export interface MeshPeerRecord {

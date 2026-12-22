@@ -276,7 +276,9 @@ function formatChatMessages(messages: MessageInRow[]): string {
   return messages.map(formatSingleChat).join('\n');
 }
 
-const SESSION_LABEL = ' (Claude Code session)';
+const SESSION_LABEL = ' (coding agent session)';
+// Rows from hosts without senderKind carry this label inside the sender.
+const LEGACY_SESSION_LABEL = ' (Claude Code session)';
 
 function formatSingleChat(msg: MessageInRow): string {
   if (isSessionEcho(msg)) return formatEchoMessage(msg);
@@ -298,7 +300,7 @@ function formatSingleChat(msg: MessageInRow): string {
     if (content.senderKind === 'session') {
       peerAddress = content.sender;
       displaySender = content.sender + SESSION_LABEL;
-    } else if (!content.senderKind && content.sender.endsWith(SESSION_LABEL)) {
+    } else if (!content.senderKind && content.sender.endsWith(LEGACY_SESSION_LABEL)) {
       // Mailbox rows written before senderKind already contain the display label.
       peerAddress = content.sender.split(' ', 1)[0];
     }

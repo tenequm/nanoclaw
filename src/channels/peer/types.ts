@@ -66,6 +66,10 @@ export type HopChain = string[];
  */
 export type ErrorCode = string;
 /**
+ * The coding agent a launch runs (A7; agy is A8).
+ */
+export type SpawnClient = string;
+/**
  * queued (stored at the hub); sent (the receiving daemon's heartbeat cursor passed it, or any later report for it arrived, D39);
  * accepted (written to the inbox, no negative receipt within acceptWindowMs; for an agent
  * target, written into its hub session, A2; for Codex, acknowledged by turn/start or thread/queue/add;
@@ -94,7 +98,7 @@ export type DeliveryState = string;
 export type DropReason = string;
 /**
  * unknown_project and not_trusted (the folder is not offered; known lists the offer), limit
- * (as many launched agents run as the machine allows), launch_failed (Claude Code refused or
+ * (as many launched agents run as the machine allows), launch_failed (the client refused or
  * no session appeared; message carries its text), stop_failed; from the hub, launcher_gone (the
  * agent came up but its launcher had ended, so it is closed again), not_started (the
  * target took no launch or close before expiresAt, and it will not happen) and timed_out (taken,
@@ -272,6 +276,7 @@ export interface PeerSchemas {
   Report: Report;
   ReportsRequest: ReportsRequest;
   ReportsResponse: ReportsResponse;
+  SpawnClient: SpawnClient;
   SpawnRequest: SpawnRequest;
   StopRequest: StopRequest;
   AgentState: AgentState;
@@ -359,7 +364,7 @@ export interface HelloInfo {
   protocol: number;
   minProtocol: number;
   /**
-   * What the hub serves (open set) - agents, sessions, hop-limit, idle, spawn (A6), later ones.
+   * What the hub serves (open set) - agents, sessions, hop-limit, idle, spawn (A6), spawn-clients (A7), later ones.
    */
   features: string[];
   serverTime: Ms;
@@ -410,6 +415,10 @@ export interface SpawnOffer {
    * The folder names a launch accepts, complete and sorted - the direct children of the daemon's spawn roots whose folder trust Claude Code has recorded under the given or the resolved path. Empty when the daemon has no root but still hosts launched agents. The first root wins a repeated name.
    */
   projects: string[];
+  /**
+   * The clients this machine can run an agent in, claude first; absent means claude only (A7).
+   */
+  clients?: SpawnClient[];
 }
 /**
  * What this machine launches agents in (A6).
@@ -419,6 +428,10 @@ export interface SpawnOffer1 {
    * The folder names a launch accepts, complete and sorted - the direct children of the daemon's spawn roots whose folder trust Claude Code has recorded under the given or the resolved path. Empty when the daemon has no root but still hosts launched agents. The first root wins a repeated name.
    */
   projects: string[];
+  /**
+   * The clients this machine can run an agent in, claude first; absent means claude only (A7).
+   */
+  clients?: SpawnClient[];
 }
 /**
  * Timing pushed by the hub (L13). The daemon validates the whole object against these
@@ -593,6 +606,10 @@ export interface SpawnOffer2 {
    * The folder names a launch accepts, complete and sorted - the direct children of the daemon's spawn roots whose folder trust Claude Code has recorded under the given or the resolved path. Empty when the daemon has no root but still hosts launched agents. The first root wins a repeated name.
    */
   projects: string[];
+  /**
+   * The clients this machine can run an agent in, claude first; absent means claude only (A7).
+   */
+  clients?: SpawnClient[];
 }
 export interface HeartbeatResponse {
   /**
@@ -665,6 +682,10 @@ export interface MachineOffer {
   name: MachineName;
   status: string;
   projects: string[];
+  /**
+   * As the machine's offer; absent means claude only (A7).
+   */
+  clients?: SpawnClient[];
 }
 export interface PeersResponse {
   peers: Peer[];
@@ -840,9 +861,13 @@ export interface SpawnRequest {
    */
   name: string;
   /**
-   * Passed to Claude Code as it is; null leaves the machine's default.
+   * Passed to the client as it is; null leaves the machine's default.
    */
   model: string | null;
+  /**
+   * The coding agent a launch runs (A7; agy is A8).
+   */
+  client?: string;
   /**
    * The task, under the rules of SendRequest.text. The hub delivers it as the launcher's first message once the agent registers.
    */
@@ -1023,6 +1048,10 @@ export interface SpawnEvent {
   project: string;
   name: string;
   model: string | null;
+  /**
+   * The coding agent a launch runs (A7; agy is A8).
+   */
+  client?: string;
   createdAt: Ms;
   /**
    * Milliseconds since the Unix epoch.
@@ -1388,7 +1417,11 @@ export interface McpSpawnAgentArguments {
    */
   machine?: string;
   /**
-   * Claude model alias or id. Default: the machine's own default.
+   * Coding agent to run: claude, codex or agy. Default: claude.
+   */
+  client?: 'claude' | 'codex' | 'agy';
+  /**
+   * Model alias or id of that client. Default: the machine's own default.
    */
   model?: string;
 }
@@ -1455,6 +1488,10 @@ export interface McpListPeersResult {
      * Only with projects=true.
      */
     projects?: string[];
+    /**
+     * Coding agents that spawn_agent can run there (A7).
+     */
+    clients?: string[];
   }[];
   /**
    * Present when the hub is unreachable or the daemon halted. Hub statuses may be stale. Local sessions come from the registry.
@@ -1648,6 +1685,7 @@ export const DropReason = {
   interrupted: 'interrupted',
   route_failed: 'route_failed',
 } as const;
+export const SpawnClient = { claude: 'claude', codex: 'codex', agy: 'agy' } as const;
 export const AgentState = { pending: 'pending', started: 'started', stopped: 'stopped', failed: 'failed' } as const;
 export const AgentReason = {
   unknown_project: 'unknown_project',

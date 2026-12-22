@@ -16,6 +16,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 import { getMessageIn, markCompleted } from '../db/messages-in.js';
 import { writeMessageOut } from '../db/messages-out.js';
+import { getMeshMachines } from '../destinations.js';
 import { registerTools } from './server.js';
 import type { McpToolDefinition } from './types.js';
 
@@ -79,19 +80,27 @@ export const createAgent: McpToolDefinition = {
 // The host stops writing inline results 40 s after the row (TOOL_READS_WITHIN_MS in src/channels/peer/spawn.ts).
 const WAIT_MS = 45000;
 
-const launchArgs = z.object({
+// Strict: a dropped misspelling of client would launch Claude Code when another client was asked for.
+const launchArgs = z.strictObject({
   machine: z.string().min(1).max(16).describe('Machine from list_peers.'),
   project: z.string().min(1).max(100).describe('Project folder from list_peers with projects enabled.'),
   name: z.string().min(1).max(40),
   brief: z.string().min(1).describe('Plain text task, at most 32 KiB. Only this message is shared.'),
+  client: z.enum(['claude', 'codex', 'agy']).optional().describe('Coding agent to run. Default: claude.'),
   model: z
     .string()
     .regex(/^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,99}$/)
-    .optional(),
+    .optional()
+    .describe("Model alias or id of that client. Default: the machine's own default."),
 });
-const closeArgs = z.object({
+const closeArgs = z.strictObject({
   address: z.string().min(1).max(100).describe('An address with spawned_by in list_peers.'),
 });
+
+// Hosts without client support never project clients. A client-aware host checks the target against its current offer.
+function hostKnowsClients() {
+  return getMeshMachines().some((machine) => machine.clients !== undefined);
+}
 
 function meshTool(
   name: 'spawn_agent' | 'stop_agent',
@@ -102,9 +111,22 @@ function meshTool(
     tool: { name, description, inputSchema: z.toJSONSchema(schema) as McpToolDefinition['tool']['inputSchema'] },
     async handler(args, context) {
       const parsed = schema.safeParse(args);
-      if (!parsed.success) return err('Invalid ' + parsed.error.issues[0].path.join('.'));
+      if (!parsed.success) {
+        const [issue] = parsed.error.issues;
+        return err(issue.code === 'unrecognized_keys' ? issue.message : 'Invalid ' + issue.path.join('.'));
+      }
+      const input = parsed.data;
+      const client = 'brief' in input && input.client !== 'claude' ? input.client : undefined;
+      const label = client === 'agy' ? 'Antigravity' : 'Codex';
+      if (client && !hostKnowsClients()) {
+        const reason = 'No machine is known to launch ' + label + ' agents, so nothing was started. Check list_peers.';
+        return ok(JSON.stringify({ started: false, reason, known: [] }));
+      }
+      if ('brief' in input && input.client === 'claude') delete input.client;
+      // A host rolled back with this row in flight would strip client from spawn_agent and launch Claude Code.
+      const action = client ? 'spawn_agent_with_client' : name;
       const id = randomUUID();
-      await writeMessageOut({ id, kind: 'system', content: JSON.stringify({ action: name, ...parsed.data }) });
+      await writeMessageOut({ id, kind: 'system', content: JSON.stringify({ action, ...input }) });
       const deadline = Date.now() + WAIT_MS;
       for (;;) {
         const row = getMessageIn('peer-agent-' + id);
@@ -121,7 +143,11 @@ function meshTool(
           break;
         }
       }
-      const input = parsed.data;
+      if (client && 'brief' in input && !hostKnowsClients()) {
+        const reason =
+          'The hub stopped offering ' + label + ' launches, so ' + input.name + ' may never start. Check list_peers before retrying.';
+        return ok(JSON.stringify({ started: false, reason, known: [] }));
+      }
       return ok(
         JSON.stringify(
           'brief' in input
@@ -146,12 +172,12 @@ function meshTool(
 
 export const spawnAgent = meshTool(
   'spawn_agent',
-  'Start a Claude Code agent in a project on a mesh machine. Each turn sends its final answer back here. Send follow-ups with send_message.',
+  'Start a Claude Code, Codex or Antigravity agent in a project on a mesh machine. Each turn sends its final answer back here. It stays open until stop_agent closes it. Send follow-ups with send_message.',
   launchArgs,
 );
 export const stopAgent = meshTool(
   'stop_agent',
-  'Close a launched agent. Its conversation stays on disk and unsaved work is kept.',
+  'Close a launched agent that nobody needs any more. Its conversation stays on disk and unsaved work is kept.',
   closeArgs,
 );
 registerTools([createAgent, spawnAgent, stopAgent]);

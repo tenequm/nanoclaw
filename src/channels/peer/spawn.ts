@@ -11,15 +11,16 @@ import {
   remoteSession,
   type RemoteSession,
 } from './store.js';
-import type {
-  McpSpawnAgentResult,
-  McpStopAgentResult,
-  AgentReport,
-  AgentResult,
-  SessionRegisterRequest,
-  SpawnRequest,
-  StopRequest,
-  EndpointRef,
+import {
+  SpawnClient,
+  type McpSpawnAgentResult,
+  type McpStopAgentResult,
+  type AgentReport,
+  type AgentResult,
+  type SessionRegisterRequest,
+  type SpawnRequest,
+  type StopRequest,
+  type EndpointRef,
 } from './types.js';
 
 type Launch = Omit<SpawnRequest, 'epoch' | 'from'>;
@@ -59,7 +60,9 @@ interface Operation {
 }
 
 function identity(input: Launch | Close) {
-  return 'brief' in input ? [input.machine, input.project, input.name, input.model, input.brief] : [input.address];
+  return 'brief' in input
+    ? [input.machine, input.project, input.name, input.model, input.brief, input.client ?? SpawnClient.claude]
+    : [input.address];
 }
 
 async function storeOperation(
@@ -105,9 +108,14 @@ async function closeAgent(asker: Asker, target: RemoteSession, input: Close) {
   return result;
 }
 
-async function checkTarget(name: string) {
-  const machine = await getDb().get<{ id: string; last_seen_at: number | null; spawn_projects: string | null }>(
-    'SELECT id,last_seen_at,spawn_projects FROM peer_machines WHERE name=? AND revoked_at IS NULL',
+async function checkTarget(name: string, client?: string) {
+  const machine = await getDb().get<{
+    id: string;
+    last_seen_at: number | null;
+    spawn_projects: string | null;
+    spawn_clients: string;
+  }>(
+    'SELECT id,last_seen_at,spawn_projects,spawn_clients FROM peer_machines WHERE name=? AND revoked_at IS NULL',
     name,
   );
   if (!machine)
@@ -118,6 +126,11 @@ async function checkTarget(name: string) {
     );
   if (machine.spawn_projects === null) fail(409, 'spawn_unsupported', name + ' does not launch agents.');
   if (!isOnline(machine.last_seen_at)) fail(409, 'machine_offline', name + ' is offline.');
+  if (client !== undefined && !JSON.parse(machine.spawn_clients).includes(client)) {
+    const labels: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' };
+    const label = labels[client] ?? client;
+    fail(409, 'spawn_unsupported', name + ' does not launch ' + label + ' agents.');
+  }
   return machine.id;
 }
 
@@ -161,12 +174,20 @@ export async function requestOperation(input: Launch | Close, caller: Caller) {
         };
         if ('brief' in input) {
           checkedText(input.brief);
-          const target = await checkTarget(input.machine);
+          const { project, name, model, client = SpawnClient.claude } = input;
+          const target = await checkTarget(input.machine, client);
           if (target === scope) fail(400, 'bad_request', 'Launch on this machine locally.');
           const launcher = await mintEndpoint(source, target);
           const { timing, result } = await storeOperation(asker, target, input, { launcher });
-          const { project, name, model } = input;
-          await appendEvent(target, { kind: 'spawn', launcher, project, name, model, ...timing });
+          await appendEvent(target, {
+            kind: 'spawn',
+            launcher,
+            project,
+            name,
+            model,
+            ...(client === SpawnClient.claude ? {} : { client }),
+            ...timing,
+          });
           return result;
         }
         if (!input.address.includes('@') && (await db.get('SELECT 1 FROM mesh_members WHERE address=?', input.address)))
@@ -187,8 +208,9 @@ export async function requestOperation(input: Launch | Close, caller: Caller) {
 
 /** Stores a container request's refusal with its answer, so a delivery retry cannot launch after a refusal. */
 export async function refuseTool(input: Launch | Close, { sessionId, askedAt }: ToolCaller, error: PeerError) {
+  const client = 'brief' in input ? (input.client ?? SpawnClient.claude) : undefined;
   const known = ['machine_not_found', 'spawn_unsupported'].includes(error.body.error)
-    ? (await machineOffers()).map((machine) => machine.name)
+    ? (await machineOffers()).filter((m) => !client || m.clients.includes(client)).map((m) => m.name)
     : [];
   await getDb().transaction(async () => {
     if (await getDb().get('SELECT 1 FROM peer_operations WHERE scope=? AND id=?', sessionId, input.id)) return;
