@@ -44,8 +44,8 @@ import type { GrammyNetworkError, PairingFailed } from './errors.js';
  *   granted by the pairing handshake (telegram-pairing.ts) plus explicit
  *   `ncl members add`, never by an in-channel approval card.
  * - mentions 'platform': inbound.ts sets isMention from real Telegram
- *   signals — a mention/text_mention entity, a reply to one of the bot's
- *   own messages, or the message being a DM.
+ *   signals — a mention/text_mention entity, /compact@bot or /clear@bot, a
+ *   reply to one of the bot's own messages, or the message being a DM.
  */
 export const TELEGRAM_DEFAULTS: ChannelDefaults = {
   dm: {

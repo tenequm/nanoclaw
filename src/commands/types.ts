@@ -62,7 +62,7 @@ export const COMMANDS: Record<CommandName, CommandSpec> = {
  */
 export const COMMAND_ORDER: readonly CommandName[] = ['status', 'model', 'config', 'restart'] as const;
 
-// COMMANDS is also the host gate. These popup entries must reach the agent.
+// Not in COMMANDS: the host claims every command there, and these must reach the agent.
 export const AGENT_MENU_COMMANDS = [
   { command: 'compact', description: 'Summarize the conversation to free up context' },
   { command: 'clear', description: 'Start a fresh session' },

@@ -8,8 +8,9 @@
  *
  * isMention is platform-confirmed here (not regex-matched later) so the
  * router never has to guess whether the bot was addressed — the presence
- * of a `mention`/`text_mention` entity or a reply_to_message pointing at
- * the bot is authoritative, and DMs are by definition addressed.
+ * of a `mention`/`text_mention` entity, a `/compact@bot` or `/clear@bot`
+ * command, or a reply_to_message pointing at the bot is authoritative, and
+ * DMs are by definition addressed.
  */
 import type { Context } from 'grammy';
 import type { Message, MessageEntity, MessageOrigin, RichBlock, RichMessage, RichText, User } from 'grammy/types';

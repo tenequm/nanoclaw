@@ -18,7 +18,8 @@
  * command's popup scope to its handler scope, which would leak a default-scope
  * popup to every user once the commands carry default handlers. Doing the
  * registration here keeps popups admin-only while the CommandGroup handles the
- * host commands for everyone. Agent commands appear only in the popup.
+ * host commands for everyone. The agent's own (AGENT_MENU_COMMANDS) are listed
+ * but never bound, so they pass through to it.
  *
  * Every Telegram call is individually tolerant: a failure is logged and the
  * janitor moves on. The whole thing is wrapped so a Telegram outage at
@@ -49,7 +50,7 @@ const ALWAYS_PURGE_SCOPES: BotCommandScope[] = [
 ];
 
 /**
- * The command list pushed to one admin scope (the grant's commands, in order, with descriptions).
+ * The command list pushed to one admin scope (the grant's commands, in order, then the agent's own).
  * /voice is ephemeral: the command stays private to its sender, and its reply (the call link) may
  * answer it privately even where the bot is not a chat admin.
  */
