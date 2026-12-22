@@ -627,11 +627,15 @@ it('launches from the requesting Telegram chat, handles retries, returns answers
     vi.mocked(requestWake).mockClear();
     const codex = { ...launch, action: 'spawn_agent_with_client', client: 'codex' };
     const unsupported = await submit(codex);
+    // The runner never writes this row. Without the client it must not become a Claude launch.
+    const clientless = await submit({ ...launch, action: 'spawn_agent_with_client' });
     await drainInbound();
-    expect(JSON.parse(result(unsupported).content)).toMatchObject({
+    expect(JSON.parse(result(unsupported).content)).toEqual({
       started: false,
       reason: 'worker does not launch Codex agents.',
+      known: [],
     });
+    expect(await db.get('SELECT 1 FROM peer_operations WHERE id=?', clientless)).toBeUndefined();
     await db.run('UPDATE peer_machines SET spawn_clients=? WHERE id=?', JSON.stringify(['claude', 'codex']), remote.id);
     const id = await submit(codex);
     await getDeliveryAction(codex.action)!(codex, session, { id });

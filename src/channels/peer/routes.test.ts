@@ -881,6 +881,9 @@ it('refuses unoffered clients on A6 and updated machines, replacing clients only
   await heartbeat({ spawn: { projects: ['sample'], clients: ['claude', 'codex'] } });
   await heartbeat();
   expect(await directory()).toMatchObject({ machines: [{ clients: ['claude', 'codex'] }] });
+  // An A6 daemon's changed offer names no clients.
+  await heartbeat({ spawn: { projects: ['sample'] } });
+  expect(await directory()).toMatchObject({ machines: [{ clients: ['claude'] }] });
   await heartbeat({ spawn: { projects: ['sample'], clients: ['claude'] } });
   await unsupported();
   await heartbeat({ spawn: { projects: [], clients: [] } });
@@ -891,6 +894,29 @@ it('refuses unoffered clients on A6 and updated machines, replacing clients only
   const launches = (await events()).filter((e) => e.kind === 'spawn');
   expect(launches).toHaveLength(1);
   expect(launches[0]).not.toHaveProperty('client');
+});
+
+it('keeps Claude launches and closes independent of the offered clients', async () => {
+  const { host, spawn, stop, request, events, report, register } = await fleet();
+  await spawn();
+  const withdrawn = { projects: [], clients: [] };
+  await host.call('POST', '/peer/heartbeat', { epoch: 1, cursor: 0, sessions: [], spawn: withdrawn });
+  expect((await events()).filter((e) => e.kind === 'spawn')).toMatchObject([{ id: request.id }]);
+  await report(request.id);
+  const agent = await register();
+  expect(await stop(agent.address)).toMatchObject({ result: { state: 'pending' } });
+});
+
+it('forgets the clients with a withdrawn offer and calls an offline machine offline', async () => {
+  const { host, asker, offer, request, spawn } = await fleet();
+  await host.call('POST', '/peer/hello', hello);
+  // A host rolled back before the next hello stores only the projects.
+  await getDb().run('UPDATE peer_machines SET spawn_projects=? WHERE id=?', '["sample"]', host.id);
+  expect(await spawn()).toMatchObject({ result: { state: 'pending' } });
+  await host.call('POST', '/peer/hello', offer);
+  await getDb().run('UPDATE peer_machines SET last_seen_at=0 WHERE id=?', host.id);
+  const codex = await asker.call('POST', '/peer/spawns', { ...request, id: randomUUID(), client: 'codex' });
+  expect(await codex.json()).toMatchObject({ error: 'machine_offline' });
 });
 
 it('retries lost POST and register answers with one charge, one endpoint and one brief, only on the chosen machine', async () => {

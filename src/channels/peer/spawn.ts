@@ -11,15 +11,16 @@ import {
   remoteSession,
   type RemoteSession,
 } from './store.js';
-import type {
-  McpSpawnAgentResult,
-  McpStopAgentResult,
-  AgentReport,
-  AgentResult,
-  SessionRegisterRequest,
-  SpawnRequest,
-  StopRequest,
-  EndpointRef,
+import {
+  SpawnClient,
+  type McpSpawnAgentResult,
+  type McpStopAgentResult,
+  type AgentReport,
+  type AgentResult,
+  type SessionRegisterRequest,
+  type SpawnRequest,
+  type StopRequest,
+  type EndpointRef,
 } from './types.js';
 
 type Launch = Omit<SpawnRequest, 'epoch' | 'from'>;
@@ -60,7 +61,7 @@ interface Operation {
 
 function identity(input: Launch | Close) {
   return 'brief' in input
-    ? [input.machine, input.project, input.name, input.model, input.brief, input.client ?? 'claude']
+    ? [input.machine, input.project, input.name, input.model, input.brief, input.client ?? SpawnClient.claude]
     : [input.address];
 }
 
@@ -124,11 +125,11 @@ async function checkTarget(name: string, client?: string) {
       'Unknown machine. Available machines: ' + (await machineOffers()).map((m) => m.name).join(', ') + '.',
     );
   if (machine.spawn_projects === null) fail(409, 'spawn_unsupported', name + ' does not launch agents.');
+  if (!isOnline(machine.last_seen_at)) fail(409, 'machine_offline', name + ' is offline.');
   if (client !== undefined && !JSON.parse(machine.spawn_clients).includes(client)) {
-    const label = client === 'codex' ? 'Codex' : client === 'claude' ? 'Claude Code' : client;
+    const label = client === SpawnClient.codex ? 'Codex' : client === SpawnClient.claude ? 'Claude Code' : client;
     fail(409, 'spawn_unsupported', name + ' does not launch ' + label + ' agents.');
   }
-  if (!isOnline(machine.last_seen_at)) fail(409, 'machine_offline', name + ' is offline.');
   return machine.id;
 }
 
@@ -172,7 +173,7 @@ export async function requestOperation(input: Launch | Close, caller: Caller) {
         };
         if ('brief' in input) {
           checkedText(input.brief);
-          const { project, name, model, client = 'claude' } = input;
+          const { project, name, model, client = SpawnClient.claude } = input;
           const target = await checkTarget(input.machine, client);
           if (target === scope) fail(400, 'bad_request', 'Launch on this machine locally.');
           const launcher = await mintEndpoint(source, target);
@@ -183,7 +184,7 @@ export async function requestOperation(input: Launch | Close, caller: Caller) {
             project,
             name,
             model,
-            ...(client === 'claude' ? {} : { client }),
+            ...(client === SpawnClient.claude ? {} : { client }),
             ...timing,
           });
           return result;
@@ -206,8 +207,9 @@ export async function requestOperation(input: Launch | Close, caller: Caller) {
 
 /** Stores a container request's refusal with its answer, so a delivery retry cannot launch after a refusal. */
 export async function refuseTool(input: Launch | Close, { sessionId, askedAt }: ToolCaller, error: PeerError) {
+  const client = 'brief' in input ? (input.client ?? SpawnClient.claude) : undefined;
   const known = ['machine_not_found', 'spawn_unsupported'].includes(error.body.error)
-    ? (await machineOffers()).map((machine) => machine.name)
+    ? (await machineOffers()).filter((m) => !client || m.clients.includes(client)).map((m) => m.name)
     : [];
   await getDb().transaction(async () => {
     if (await getDb().get('SELECT 1 FROM peer_operations WHERE scope=? AND id=?', sessionId, input.id)) return;
