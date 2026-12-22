@@ -143,7 +143,7 @@ function meshTool(
           break;
         }
       }
-      if (client && !hostKnowsClients()) {
+      if (client && 'brief' in input && !hostKnowsClients()) {
         const reason =
           'The hub stopped offering ' + label + ' launches, so ' + input.name + ' may never start. Check list_peers before retrying.';
         return ok(JSON.stringify({ started: false, reason, known: [] }));
