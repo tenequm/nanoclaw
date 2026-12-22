@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { z } from 'zod';
+import { registerDeliveryAction } from '../../delivery.js';
+import { unguarded } from '../../guard/index.js';
+import { writeSessionMessage } from '../../session-manager.js';
+import { requestWake } from '../../request-wake.js';
+import { isUniqueViolation } from '../../db/errors.js';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import requests from './requests.json' with { type: 'json' };
 import type { ChannelAdapter, ChannelDefaults } from '../adapter.js';
@@ -18,6 +24,7 @@ import {
   getMachine,
   limits,
   listPeers,
+  isMeshMember,
   machineOffers,
   meshChanged,
   PeerError,
@@ -27,7 +34,7 @@ import {
   remoteSession,
   verifyPeerRequest,
 } from './store.js';
-import { drainInbound, routeAgentPeer, sendRemote } from './routing.js';
+import { agentMode, drainInbound, routeAgentPeer, sendRemote } from './routing.js';
 import { endRemote, heartbeat, reports, resetHops, sweepPeers } from './lifecycle.js';
 import { closeStreams, currentStream, liveEpoch, openStream } from './stream.js';
 import type { HelloRequest, PeerSchemas } from './types.js';
@@ -306,3 +313,64 @@ export function createPeerAdapter(): ChannelAdapter {
   };
 }
 registerChannelAdapter('peer', { factory: createPeerAdapter, defaults });
+
+const launchArgs = z.object({
+  machine: z.string().min(1).max(16),
+  project: z.string().min(1).max(100),
+  name: z.string().min(1).max(40),
+  brief: z.string().min(1),
+  model: z.string().regex(new RegExp(requests.components.schemas.SpawnRequest.properties.model.pattern)).optional(),
+});
+const closeArgs = z.object({ address: z.string().min(1).max(100) });
+
+for (const action of ['spawn_agent', 'stop_agent'] as const) {
+  registerDeliveryAction(
+    action,
+    async (content, session, outbound) => {
+      if (!outbound) return;
+      const { id, timestamp } = outbound;
+      const waitUntil = (timestamp ? Date.parse(timestamp) : Date.now()) + 45000;
+      try {
+        if (!(await isMeshMember(session.agent_group_id))) fail(403, 'not_member', 'This group is not a mesh member.');
+        const args = (action === 'spawn_agent' ? launchArgs : closeArgs).safeParse(content);
+        if (!args.success || !ajv.validate('peer#/components/schemas/Uuid', id))
+          fail(400, 'bad_request', 'Invalid ' + action + ' request.');
+        const fields = args.data;
+        const input =
+          'brief' in fields
+            ? { ...fields, id, model: fields.model ?? null, fromMode: await agentMode(session) }
+            : { ...fields, id };
+        await requestOperation(input, { sessionId: session.id, waitUntil });
+      } catch (error) {
+        if (!(error instanceof PeerError)) throw error;
+        const known = ['machine_not_found', 'spawn_unsupported'].includes(error.body.error)
+          ? (await machineOffers()).map((m) => m.name)
+          : [];
+        const result =
+          action === 'spawn_agent'
+            ? { started: false, reason: error.message, known }
+            : { stopped: false, reason: error.message };
+        const late = Date.now() >= waitUntil;
+        const description =
+          action === 'spawn_agent'
+            ? 'launching ' + content.name + ' on ' + content.machine
+            : 'closing ' + content.address;
+        try {
+          await writeSessionMessage(session.agent_group_id, session.id, {
+            id: 'peer-agent-' + id,
+            kind: late ? 'chat' : 'system',
+            trigger: late,
+            timestamp: new Date().toISOString(),
+            content: JSON.stringify(
+              late ? { sender: 'system', text: description + ' failed: ' + error.message } : result,
+            ),
+          });
+          if (late) await requestWake(session, 'inbound-message');
+        } catch (writeError) {
+          if (!isUniqueViolation(writeError)) throw writeError;
+        }
+      }
+    },
+    unguarded('Every mesh member may launch and close agents without approval. Membership is checked on the host.'),
+  );
+}

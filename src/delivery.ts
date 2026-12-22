@@ -607,7 +607,7 @@ async function deliverMessage(
 
   // System actions — handle internally (cli_request, etc.)
   if (msg.kind === 'system') {
-    await handleSystemAction(content, session);
+    await handleSystemAction(content, session, msg);
     return;
   }
 
@@ -984,7 +984,11 @@ export function registerPostDeliveryHook(hook: PostDeliveryHook): void {
  * accept or capture an open MailboxSession here: implementations may
  * serialize session() per key, and a held session would deadlock them.
  */
-export type DeliveryActionHandler = (content: Record<string, unknown>, session: Session) => Promise<void>;
+export type DeliveryActionHandler = (
+  content: Record<string, unknown>,
+  session: Session,
+  outbound?: Pick<OutboundMessage, 'id' | 'timestamp'>,
+) => Promise<void>;
 
 type DeliveryEntry =
   { guard: Unguarded; handler: DeliveryActionHandler } | { guard: DeliveryGuardSpec; handler: GuardedDeliveryHandler };
@@ -1066,13 +1070,17 @@ export function getDeliveryAction(action: string): DeliveryActionHandler | undef
  * These are written to messages_out because the container can't write to inbound.db.
  * The host applies them to inbound.db here.
  */
-async function handleSystemAction(content: Record<string, unknown>, session: Session): Promise<void> {
+async function handleSystemAction(
+  content: Record<string, unknown>,
+  session: Session,
+  msg: OutboundMessage,
+): Promise<void> {
   const action = content.action as string;
   log.info('System action from agent', { sessionId: session.id, action });
 
   const registered = getDeliveryAction(action);
   if (registered) {
-    await registered(content, session);
+    await registered(content, session, msg);
     return;
   }
 

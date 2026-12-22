@@ -966,3 +966,59 @@ it('expires requests when the target disappears before taking them', async () =>
     { id: request.id, reason: 'not_started' },
   ]);
 });
+
+it('continues past an endpoint closing during a launch and reopens it for the brief', async () => {
+  const { host, asker, spawn, register, request, report, events } = await fleet();
+  const address = await host.register();
+  const original = asker.send({ address });
+  expect((await asker.call('POST', '/peer/messages', original)).status).toBe(200);
+  const before = await eventHead();
+  await spawn();
+  await report(request.id);
+  await host.call('POST', '/peer/sessions/' + host.key + '/end', { epoch: 1, reason: 'exited' });
+  const stream = await host.replay(before);
+  const replay = await stream.through('synchronized');
+  await stream.close();
+  const launch = replay.find((e) => e.kind === 'spawn')!;
+  expect(replay).toContainEqual(expect.objectContaining({ kind: 'endpoint', id: launch.launcher.id, state: 'closed' }));
+  await register(request.id, '777-11111111');
+  const after = await events();
+  expect(after).toContainEqual(
+    expect.objectContaining({ kind: 'message', endpoint: launch.launcher, text: request.brief }),
+  );
+  expect(after).toContainEqual(
+    expect.objectContaining({ kind: 'endpoint', id: launch.launcher.id, state: 'open', sessions: ['777-11111111'] }),
+  );
+});
+
+it('ignores malformed launch metadata and rejects stale or unregistered callers without emitting work', async () => {
+  const { asker, spawn, host } = await fleet();
+  expect((await host.putSession(host.key, { spawn: { id: 'bad', by: 'ignored' } })).status).toBe(200);
+  expect(await spawn({ epoch: 2 })).toMatchObject({ error: 'superseded' });
+  expect(await spawn({ from: { session: '444-eeeeeeee' } })).toMatchObject({ error: 'unknown_session' });
+  expect(await eventHead()).toBe(0);
+  expect(await (await asker.call('GET', '/peer/peers')).json()).toMatchObject({ machines: [{ name: 'worker' }] });
+});
+
+it('rejects an answer to an unknown endpoint without a notice or another turn', async () => {
+  const { host, spawn, register, report, request } = await fleet();
+  await spawn();
+  await report(request.id);
+  await register();
+  const head = await eventHead();
+  const answer = await host.call('POST', '/peer/messages', host.send({ endpoint: 'pe_missing' }));
+  expect(await answer.json()).toMatchObject({ error: 'unknown_endpoint' });
+  expect(await eventHead()).toBe(head);
+  expect(await getDb().all('SELECT id FROM peer_inbound')).toEqual([]);
+});
+
+it('refuses the first close report after the deadline and does not replay the stop', async () => {
+  const { register, stop, report, events } = await fleet();
+  const local = await register(randomUUID());
+  const id = randomUUID();
+  await stop(local.address, id);
+  await sweepPeers(Date.now() + 40001);
+  expect(await report(id)).toMatchObject({ applied: false });
+  expect(await stop(local.address, id)).toMatchObject({ result: { reason: 'not_started' } });
+  expect((await events()).some((e) => e.kind === 'stop')).toBe(false);
+});

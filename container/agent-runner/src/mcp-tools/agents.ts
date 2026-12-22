@@ -1,5 +1,5 @@
 /**
- * Agent management MCP tools: create_agent.
+ * Agent management MCP tools: create_agent, spawn_agent and stop_agent.
  *
  * send_to_agent was removed — sending to another agent is now just
  * send_message(to="agent-name") since agents and channels share the
@@ -11,6 +11,10 @@
  * tool just writes the outbound request; authorization is enforced host-side,
  * not here — the container is untrusted and cannot be relied on to gate itself.
  */
+import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { z } from 'zod';
+import { getMessageIn, markCompleted } from '../db/messages-in.js';
 import { writeMessageOut } from '../db/messages-out.js';
 import { registerTools } from './server.js';
 import type { McpToolDefinition } from './types.js';
@@ -39,8 +43,14 @@ export const createAgent: McpToolDefinition = {
     inputSchema: {
       type: 'object' as const,
       properties: {
-        name: { type: 'string', description: 'Human-readable name (also becomes your destination name for this agent)' },
-        instructions: { type: 'string', description: 'CLAUDE.md content for the new agent (personality, role, instructions)' },
+        name: {
+          type: 'string',
+          description: 'Human-readable name (also becomes your destination name for this agent)',
+        },
+        instructions: {
+          type: 'string',
+          description: 'CLAUDE.md content for the new agent (personality, role, instructions)',
+        },
         template: {
           type: 'string',
           description:
@@ -72,4 +82,79 @@ export const createAgent: McpToolDefinition = {
   },
 };
 
-registerTools([createAgent]);
+const launchArgs = z.object({
+  machine: z.string().min(1).max(16).describe('Machine from list_peers.'),
+  project: z.string().min(1).max(100).describe('Project folder from list_peers with projects enabled.'),
+  name: z.string().min(1).max(40),
+  brief: z.string().min(1).describe('Plain text task, at most 32 KiB. Only this message is shared.'),
+  model: z
+    .string()
+    .regex(/^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,99}$/)
+    .optional(),
+});
+const closeArgs = z.object({
+  address: z.string().min(1).max(100).describe('An address with spawned_by in list_peers.'),
+});
+
+function meshTool(
+  name: 'spawn_agent' | 'stop_agent',
+  description: string,
+  schema: typeof launchArgs | typeof closeArgs,
+): McpToolDefinition {
+  return {
+    tool: { name, description, inputSchema: z.toJSONSchema(schema) as McpToolDefinition['tool']['inputSchema'] },
+    async handler(args, context) {
+      const parsed = schema.safeParse(args);
+      if (!parsed.success) return err('Invalid ' + parsed.error.issues[0].path.join('.'));
+      const id = randomUUID();
+      const deadline = Date.now() + 45000;
+      await writeMessageOut({ id, kind: 'system', content: JSON.stringify({ action: name, ...parsed.data }) });
+      for (;;) {
+        const row = getMessageIn('peer-agent-' + id);
+        if (row?.kind === 'system') {
+          markCompleted([row.id]);
+          return ok(row.content);
+        }
+        const remaining = deadline - Date.now();
+        if (remaining <= 0 || context?.signal.aborted) break;
+        try {
+          await sleep(Math.min(250, remaining), undefined, { signal: context?.signal });
+        } catch (error) {
+          if (!context?.signal.aborted) throw error;
+          break;
+        }
+      }
+      const input = parsed.data;
+      return ok(
+        JSON.stringify(
+          'brief' in input
+            ? {
+                started: false,
+                reason:
+                  input.machine +
+                  ' is still starting ' +
+                  input.name +
+                  '. Do not launch it again. A message tells you when it is up or has failed.',
+                known: [],
+              }
+            : {
+                stopped: false,
+                reason: 'Closing ' + input.address + ' is still pending. A message will report the outcome.',
+              },
+        ),
+      );
+    },
+  };
+}
+
+export const spawnAgent = meshTool(
+  'spawn_agent',
+  'Start a Claude Code agent in a project on a mesh machine. Each turn sends its final answer back here. Send follow-ups with send_message.',
+  launchArgs,
+);
+export const stopAgent = meshTool(
+  'stop_agent',
+  'Close a launched agent. Its conversation stays on disk and unsaved work is kept.',
+  closeArgs,
+);
+registerTools([createAgent, spawnAgent, stopAgent]);

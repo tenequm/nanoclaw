@@ -124,14 +124,15 @@ registerMigration({
   name: 'module:peer:agent-operations',
   async up(db) {
     await db.exec(`
- ALTER TABLE peer_machines ADD COLUMN spawn_projects TEXT;
- ALTER TABLE peer_sessions ADD COLUMN spawned_by TEXT;
- CREATE TABLE peer_operations (
- scope TEXT NOT NULL, id TEXT NOT NULL, target TEXT NOT NULL, sender TEXT, asking_key TEXT,
- request TEXT NOT NULL, result TEXT NOT NULL, created_at INTEGER NOT NULL, deadline INTEGER,
- taken INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(scope,id), UNIQUE(target,id));
- CREATE INDEX peer_operations_due ON peer_operations(deadline) WHERE deadline IS NOT NULL;
- `);
+      ALTER TABLE peer_machines ADD COLUMN spawn_projects TEXT;
+      ALTER TABLE peer_sessions ADD COLUMN spawned_by TEXT;
+      CREATE TABLE peer_operations (
+        scope TEXT NOT NULL, id TEXT NOT NULL, target TEXT NOT NULL, sender TEXT, asking_key TEXT,
+        request TEXT NOT NULL, result TEXT NOT NULL, created_at INTEGER NOT NULL, deadline INTEGER,
+        taken INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(scope,id), UNIQUE(target,id));
+      CREATE INDEX peer_operations_due ON peer_operations(deadline) WHERE deadline IS NOT NULL;
+      CREATE INDEX peer_operations_id ON peer_operations(id);
+    `);
   },
 });
 

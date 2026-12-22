@@ -12,6 +12,8 @@ import {
   type RemoteSession,
 } from './store.js';
 import type {
+  McpSpawnAgentResult,
+  McpStopAgentResult,
   AgentReport,
   AgentResult,
   SessionRegisterRequest,
@@ -181,6 +183,36 @@ export async function requestOperation(input: Launch | Close, caller: Caller) {
   return result;
 }
 
+function toolOutcome(
+  result: AgentResult,
+  input: Launch | Close,
+): { result: McpSpawnAgentResult | McpStopAgentResult; notice: string } {
+  const { state, address, message, known, kept } = result;
+  if (state === 'started' && address)
+    return {
+      result: { started: true, address, note: 'Started. Its answer arrives later as a message from ' + address + '.' },
+      notice: address + ' is up.',
+    };
+  if (state === 'stopped' && address)
+    return {
+      result: {
+        stopped: true,
+        address,
+        note: kept
+          ? 'Closed. Its worktree was kept because it may hold unsaved work.'
+          : 'Closed. Its conversation stays on the machine.',
+        ...(kept ? { kept } : {}),
+      },
+      notice: address + ' is closed.' + (kept ? ' Its worktree was kept at ' + kept + '.' : ''),
+    };
+  const reason = message!;
+  const action = 'brief' in input ? 'launching ' + input.name + ' on ' + input.machine : 'closing ' + address;
+  return {
+    result: 'brief' in input ? { started: false, reason, known } : { stopped: false, reason },
+    notice: action + (result.reason === 'timed_out' ? ' is taking longer than expected. ' : ' failed: ') + reason,
+  };
+}
+
 async function finish(row: Operation, changes: Partial<AgentResult>, at = Date.now()) {
   const result: AgentResult = { ...JSON.parse(row.result), ...changes };
   row.result = JSON.stringify(result);
@@ -192,6 +224,23 @@ async function finish(row: Operation, changes: Partial<AgentResult>, at = Date.n
     row.id,
   );
   if (row.asking_key) await appendEvent(row.scope, { kind: 'agent', session: row.asking_key, ...result, at });
+  else if (row.sender) {
+    const { input, waitUntil } = JSON.parse(row.request);
+    const suffix = result.reason === 'timed_out' ? '-timeout' : '';
+    const content = JSON.stringify({
+      ...toolOutcome(result, input),
+      waitUntil,
+      mailboxId: 'peer-agent-' + row.id + suffix,
+    });
+    await getDb().run(
+      "INSERT INTO peer_inbound(id,hub_session,remote_id,content,created_at,channel) VALUES (?,?,?,?,?,'agent-result')",
+      randomUUID(),
+      row.sender,
+      row.target,
+      content,
+      at,
+    );
+  }
 }
 
 async function expire(row: Operation, now: number) {

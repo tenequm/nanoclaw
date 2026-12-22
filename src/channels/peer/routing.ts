@@ -507,6 +507,8 @@ async function deliverInbound() {
       }>('SELECT * FROM peer_inbound WHERE id=?', id);
       if (!job) return;
       const session = await getSession(job.hub_session);
+      const outcome = job.channel === 'agent-result' ? JSON.parse(job.content) : null;
+      const inline = outcome && Date.now() < outcome.waitUntil;
       let failure: string | null = null;
       if (!session || session.status !== 'active') failure = 'route_failed';
       else if (!(await db.get('SELECT 1 FROM mesh_members WHERE agent_group_id=?', session.agent_group_id)))
@@ -514,15 +516,24 @@ async function deliverInbound() {
       else {
         try {
           await writeSessionMessage(session.agent_group_id, session.id, {
-            id: 'peer-' + job.id,
-            kind: 'chat',
+            id: outcome?.mailboxId ?? 'peer-' + job.id,
+            kind: inline ? 'system' : 'chat',
+            trigger: !inline,
             timestamp: new Date(job.created_at).toISOString(),
-            platformId: job.remote_id,
-            channelType: job.channel,
-            content: job.content,
+            platformId: outcome ? null : job.remote_id,
+            channelType: outcome ? null : job.channel,
+            content: outcome
+              ? JSON.stringify(inline ? outcome.result : { sender: 'system', text: outcome.notice })
+              : job.content,
           });
         } catch (error) {
-          if (!isUniqueViolation(error)) failure = 'route_failed';
+          if (!isUniqueViolation(error)) {
+            if (outcome) {
+              log.warn('Peer tool result deferred to next sweep', { jobId: job.id });
+              return;
+            }
+            failure = 'route_failed';
+          }
         }
       }
       await db.transaction(async () => {
@@ -532,7 +543,7 @@ async function deliverInbound() {
         }
         await db.run('DELETE FROM peer_inbound WHERE id=?', job.id);
       });
-      return failure ? undefined : session;
+      return failure || inline ? undefined : session;
     });
     if (delivered)
       await requestWake(delivered, 'inbound-message').catch(() => log.warn('Peer inbox wake deferred to host sweep'));
@@ -623,6 +634,11 @@ export function peerText(content: Record<string, unknown>) {
     }
   return parts.filter(Boolean).join('\n');
 }
+export async function agentMode(session: Session) {
+  const config = await getContainerConfig(session.agent_group_id);
+  return resolveProviderName(session.agent_provider, config?.provider) === 'claude' ? ('bypass' as const) : null;
+}
+
 export async function routeAgentPeer(
   session: Session,
   msg: { id: string; platformId: string | null; content: string },
@@ -658,15 +674,14 @@ export async function routeAgentPeer(
         if (!row) fail(404, 'unknown_session', 'No peer for this chat.');
         target = await actor(row.remote_id);
       } else target = await addressTarget(address, sender);
-      const config = await getContainerConfig(session.agent_group_id);
-      const provider = resolveProviderName(session.agent_provider, config?.provider);
+
       return queue(sender, target, session.id, {
         id: randomUUID(),
         sourceId: msg.id,
         hash,
         text: peerText(data),
         origin: 'unknown',
-        mode: provider === 'claude' ? 'bypass' : null,
+        mode: await agentMode(session),
         failure: data.failureNotice === true,
       });
     })
