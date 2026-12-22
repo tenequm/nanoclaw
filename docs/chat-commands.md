@@ -25,6 +25,9 @@ fresh session. Claude runs native admin commands such as `/compact`, `/context`
 and `/cost` one per query, in order. Other waiting messages stay pending.
 Accumulated context joins the next ordinary wake.
 
+A `/compact` sent while the agent is answering waits for that answer. The other
+commands interrupt it, and the interrupted message gets no reply.
+
 `/compact` accepts optional instructions. The runner replies in the same chat
 and thread with the token count before compaction and, when available, after it.
 If nothing was compacted, it relays the CLI's explanation, or says that the

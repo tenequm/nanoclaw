@@ -282,6 +282,63 @@ describe('no-answer nudge after a slash command', () => {
   });
 });
 
+describe('a command arriving mid-turn', () => {
+  /** Prompts that got a result when `text` arrives while the first question is being answered. */
+  async function answeredWith(text: string, done: (answered: string[]) => boolean): Promise<string[]> {
+    insertChat('question', 'what is left?');
+    const answered: string[] = [];
+    class SlowProvider extends MockProvider {
+      query(input: QueryInput) {
+        const query = super.query(input);
+        const { events, abort } = query;
+        let aborted = false;
+        query.abort = () => {
+          aborted = true;
+          abort();
+        };
+        query.events = (async function* () {
+          if (input.prompt.includes('what is left?')) {
+            insertChat('command', text);
+            await Bun.sleep(700);
+          }
+          if (!aborted) yield* events;
+        })();
+        return query;
+      }
+    }
+    const provider = new SlowProvider({}, (prompt) => {
+      answered.push(prompt.startsWith('/') ? prompt : 'question');
+      return '<internal>done</internal>';
+    });
+    const controller = new AbortController();
+    const loop = runPollLoop({
+      provider,
+      providerName: 'claude',
+      providerContract: claudeRuntimeContract,
+      cwd: '/tmp',
+      signal: controller.signal,
+    });
+    try {
+      await waitFor(() => done(answered), 4000);
+    } finally {
+      controller.abort();
+      await loop;
+    }
+    return answered;
+  }
+
+  it('lets the answer finish before /compact', async () => {
+    const answered = await answeredWith('/compact', (seen) => seen.includes('/compact'));
+    expect(answered[0]).toBe('question');
+    expect(answered.at(-1)).toBe('/compact');
+  });
+
+  it('still interrupts the answer for /clear', async () => {
+    const cleared = () => getUndeliveredMessages().some((m) => JSON.parse(m.content).text === 'Session cleared.');
+    expect(await answeredWith('/clear', cleared)).toEqual([]);
+  });
+});
+
 describe('poll loop — suffixed /clear', () => {
   it('clears on /clear@botname', async () => {
     insertChat('m-clear', '/clear@somebot');

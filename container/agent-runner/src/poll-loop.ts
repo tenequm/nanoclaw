@@ -514,7 +514,10 @@ export async function processQuery(
         // not end: end() lets an in-flight turn run to completion, which
         // can block the command (e.g. /clear during a long task) for as
         // long as the turn takes.
-        if (pending.some((m) => isRunnerCommand(m, providerName))) {
+        const commands = pending.filter((m) => isRunnerCommand(m, providerName));
+        // /compact alone can wait: an abort would drop the answer in flight.
+        if (commands.length > 0) {
+          if (answering && commands.every((m) => categorizeMessage(m, providerName).command === '/compact')) return;
           log('Pending slash command — aborting active stream so outer loop can process');
           endedForCommand = true;
           query.abort();
