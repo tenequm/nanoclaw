@@ -233,6 +233,10 @@ CREATE TABLE IF NOT EXISTS mesh_peers (
 );
 CREATE TABLE IF NOT EXISTS mesh_launchers (address TEXT PRIMARY KEY, spawnedBy TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS mesh_machines (name TEXT PRIMARY KEY, status TEXT NOT NULL, projects TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS mesh_machine_clients (
+  name TEXT PRIMARY KEY REFERENCES mesh_machines(name) ON DELETE CASCADE,
+  clients TEXT NOT NULL
+);
     CREATE TABLE destinations (
       name            TEXT PRIMARY KEY,
       display_name    TEXT,

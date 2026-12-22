@@ -16,6 +16,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 import { getMessageIn, markCompleted } from '../db/messages-in.js';
 import { writeMessageOut } from '../db/messages-out.js';
+import { getMeshMachines } from '../destinations.js';
 import { registerTools } from './server.js';
 import type { McpToolDefinition } from './types.js';
 
@@ -84,6 +85,7 @@ const launchArgs = z.object({
   project: z.string().min(1).max(100).describe('Project folder from list_peers with projects enabled.'),
   name: z.string().min(1).max(40),
   brief: z.string().min(1).describe('Plain text task, at most 32 KiB. Only this message is shared.'),
+  client: z.enum(['claude', 'codex']).optional().describe('Coding agent to run. Default: claude.'),
   model: z
     .string()
     .regex(/^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,99}$/)
@@ -103,8 +105,17 @@ function meshTool(
     async handler(args, context) {
       const parsed = schema.safeParse(args);
       if (!parsed.success) return err('Invalid ' + parsed.error.issues[0].path.join('.'));
+      const input = parsed.data;
+      const codex = 'brief' in input && input.client === 'codex';
+      // A6 hosts never project clients. Leave target checks to a client-aware host with the current offer.
+      if (codex && !getMeshMachines().some((machine) => machine.clients !== undefined)) {
+        return ok(JSON.stringify({ started: false, reason: 'The hub does not advertise Codex launches.', known: [] }));
+      }
+      if ('brief' in input && input.client === 'claude') delete input.client;
+      // A host rolled back with this row in flight would strip client from spawn_agent and launch Claude Code.
+      const action = codex ? 'spawn_agent_with_client' : name;
       const id = randomUUID();
-      await writeMessageOut({ id, kind: 'system', content: JSON.stringify({ action: name, ...parsed.data }) });
+      await writeMessageOut({ id, kind: 'system', content: JSON.stringify({ action, ...input }) });
       const deadline = Date.now() + WAIT_MS;
       for (;;) {
         const row = getMessageIn('peer-agent-' + id);
@@ -121,7 +132,6 @@ function meshTool(
           break;
         }
       }
-      const input = parsed.data;
       return ok(
         JSON.stringify(
           'brief' in input
@@ -146,7 +156,7 @@ function meshTool(
 
 export const spawnAgent = meshTool(
   'spawn_agent',
-  'Start a Claude Code agent in a project on a mesh machine. Each turn sends its final answer back here. Send follow-ups with send_message.',
+  'Start a Claude Code or Codex agent in a project on a mesh machine. Each turn sends its final answer back here. Send follow-ups with send_message.',
   launchArgs,
 );
 export const stopAgent = meshTool(

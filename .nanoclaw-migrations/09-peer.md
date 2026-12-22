@@ -25,6 +25,14 @@ Pass the system row's id and timestamp to delivery handlers in `src/delivery.ts`
 
 Run the signed route and mailbox tests. Check a lost request and register response, a wrong-machine report, both deadlines, a late real outcome, launcher removal, an inline result without a wake and a late notice in the asking chat. Verify that an older daemon's next hello withdraws the offer.
 
+## Codex launches (A7)
+
+Copy the [wire contract](../src/channels/peer/openapi.yaml), generated types and request schemas together. Apply the `module:peer:spawn-clients` migration. It defaults existing offers to Claude Code. Keep `spawn-clients` in both hellos, replace `spawn_clients` with the offer on hello and heartbeat, and include it as `clients` in the directory. Carry the client check, retry comparison, event encoding and stream replay filter together. An A6 daemon would interpret a replayed Codex event as a Claude launch.
+
+Keep `mesh_machines` and HTTP `meshMachines` records unchanged for strict A6 readers. Add `mesh_machine_clients` to both inbound schemas and the lazy upgrade. Replace the client rows with the machines in one transaction. Send them separately as `meshMachineClients` in HTTP snapshots. Regenerate the runner model and merge by machine name on both transports. A missing table or snapshot field means Claude Code only.
+
+Carry the runner tools and Peer messages instructions together with the host's `spawn_agent_with_client` delivery action. The runner checks for a client-aware host and uses that action so a host rolled back before delivery cannot silently launch Claude Code. Default launches still use `spawn_agent`. Test both upgrade directions, a changed offer, a reused UUID with a different client, and both event shapes.
+
 ## Verify
 
 Run `pnpm check --base origin/main` and the peer routing, CLI and mailbox tests against the replayed source. On a disposable test stack, confirm a network-admitted hello through Caddy, directory refresh and removal in a running agent, and a reply to the originating session. Use test identities for live messages.

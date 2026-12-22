@@ -120,7 +120,8 @@ interface WireSnapshot {
   replySeqs: Array<{ channelType: string; platformId: string; platformMessageId: string; sequence: number | null }>;
   meshPeers?: Array<{ address: string }>;
   meshLaunchers?: Array<{ address: string; spawnedBy: string }>;
-  meshMachines?: unknown[];
+  meshMachines?: Array<{ name: string }>;
+  meshMachineClients?: Array<{ name: string; clients: string[] }>;
   destinations: unknown[];
   routing: unknown;
   state: unknown[];
@@ -199,7 +200,10 @@ class Replica {
         entry.sequence,
       ]),
     );
-    this.meshMachines = (snapshot.meshMachines ?? []).map(parseMeshMachineRecord);
+    const clients = new Map((snapshot.meshMachineClients ?? []).map((entry) => [entry.name, entry.clients]));
+    this.meshMachines = (snapshot.meshMachines ?? []).map((machine) =>
+      parseMeshMachineRecord({ ...machine, clients: clients.get(machine.name) }),
+    );
     const launchers = new Map((snapshot.meshLaunchers ?? []).map((entry) => [entry.address, entry.spawnedBy]));
     this.meshPeers = (snapshot.meshPeers ?? []).map((peer) =>
       parseMeshPeerRecord({ ...peer, spawnedBy: launchers.get(peer.address) }),

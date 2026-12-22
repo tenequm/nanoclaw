@@ -251,6 +251,16 @@ describe('HTTP mailbox reads (served from the replica)', () => {
     expect(operations.findQuestionResponse('Q1')).toBeUndefined();
   });
 
+  test('a snapshot from a previous host clears client offers and preserves the machine', async () => {
+    const machine = { name: 'worker', status: 'online', projects: ['sample'] };
+    const clients = ['claude', 'codex'];
+    snapshotState = { meshMachines: [machine], meshMachineClients: [{ name: machine.name, clients }] };
+    const mailbox = await started();
+    expect(mailbox.operations.getMeshMachines()).toEqual([{ ...machine, clients }]);
+    snapshotState = { meshMachines: [machine] };
+    await mailbox.run(() => expect(mailbox.operations.getMeshMachines()).toEqual([machine]));
+  });
+
   test('works without run(): the background sync keeps the replica fresh', async () => {
     const mailbox = await started();
     expect(mailbox.operations.getPendingMessages(10, false)).toEqual([]);

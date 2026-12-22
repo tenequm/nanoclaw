@@ -195,17 +195,22 @@ describe('HTTP mailbox transport, host and runner together', () => {
       status: 'busy' as const,
       agentGroupId: null,
     };
-    const machines = [{ name: 'test', status: 'online' as const, projects: ['repo'] }];
+    const machine = { name: 'test', status: 'online' as const, projects: ['repo'] };
+    const machines = [{ ...machine, clients: ['claude', 'codex'] }];
     await host.session(KEY, (mailbox) => mailbox.replaceMeshPeers([peer], machines));
     await runner.run(() => expect(runner.operations.getMeshPeers()).toEqual([peer]));
     expect(runner.operations.getMeshMachines()).toEqual(machines);
     const inbound = new Database(sessionMailboxPath(KEY, 'inbound'), { readonly: true });
     try {
+      expect(inbound.prepare('SELECT * FROM mesh_machines').get()).toEqual({ ...machine, projects: '["repo"]' });
       // A runner started before launches existed refuses any other column.
       expect(inbound.prepare('SELECT * FROM mesh_peers').get()).toEqual({ ...peer, spawnedBy: undefined });
     } finally {
       inbound.close();
     }
+    const updated = [{ ...machine, clients: ['claude'] }];
+    await host.session(KEY, (mailbox) => mailbox.replaceMeshPeers([peer], updated));
+    await runner.run(() => expect(runner.operations.getMeshMachines()).toEqual(updated));
     await host.session(KEY, (mailbox) => mailbox.replaceMeshPeers([]));
     await runner.run(() => expect(runner.operations.getMeshPeers()).toEqual([]));
     expect(runner.operations.getMeshMachines()).toEqual([]);

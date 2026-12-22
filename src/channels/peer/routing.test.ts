@@ -625,10 +625,16 @@ it('launches from the requesting Telegram chat, handles retries, returns answers
     expect(JSON.parse(result(stale).content).text).toContain('nothing was started');
     expect(await db.get("SELECT 1 FROM peer_events WHERE kind='spawn'")).toBeUndefined();
     vi.mocked(requestWake).mockClear();
+    const codex = { ...launch, action: 'spawn_agent_with_client', client: 'codex' };
+    const unsupported = await submit(codex);
+    await drainInbound();
+    expect(JSON.parse(result(unsupported).content)).toMatchObject({
+      started: false,
+      reason: 'worker does not launch Codex agents.',
+    });
     await db.run('UPDATE peer_machines SET spawn_clients=? WHERE id=?', JSON.stringify(['claude', 'codex']), remote.id);
-    const codex = { ...launch, client: 'codex' };
     const id = await submit(codex);
-    await getDeliveryAction('spawn_agent')!(codex, session, { id });
+    await getDeliveryAction(codex.action)!(codex, session, { id });
     const events = async (kind: string) =>
       (await db.all<{ payload: string }>('SELECT payload FROM peer_events WHERE kind=?', kind)).map((row) =>
         JSON.parse(row.payload),

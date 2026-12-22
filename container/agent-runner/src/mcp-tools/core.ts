@@ -80,16 +80,17 @@ function resolveSeqTarget(
 export const listPeers: McpToolDefinition = {
   tool: {
     name: 'list_peers',
-    description: 'List mesh peers you can message, with their address, kind, machine, project and status, and the machines that can launch agents.',
+    description: 'List mesh peers you can message, with their address, kind, machine, project and status, and the machines and clients available for launching agents.',
     inputSchema: {
       type: 'object',
       properties: { projects: { type: 'boolean', description: 'Include the projects offered by each machine.' } },
     },
   },
   async handler(args) {
-    const machines = getMeshMachines().map(({ name, status, projects }) => ({
+    const machines = getMeshMachines().map(({ name, status, projects, clients = ['claude'] }) => ({
       name,
       status,
+      clients,
       ...(args.projects === true ? { projects } : {}),
     }));
     const peers = getMeshPeers().map(({ address, kind, machine, project, status, spawnedBy }) => ({

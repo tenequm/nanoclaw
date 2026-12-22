@@ -199,7 +199,11 @@ export function wrapSqliteInbound(db: Database.Database, nextSequence = () => ne
         }
         db.prepare('DELETE FROM mesh_machines').run();
         const offer = db.prepare('INSERT INTO mesh_machines (name, status, projects) VALUES (?, ?, ?)');
-        for (const machine of machines) offer.run(machine.name, machine.status, JSON.stringify(machine.projects));
+        const clients = db.prepare('INSERT INTO mesh_machine_clients (name, clients) VALUES (?, ?)');
+        for (const machine of machines) {
+          offer.run(machine.name, machine.status, JSON.stringify(machine.projects));
+          clients.run(machine.name, JSON.stringify(machine.clients ?? ['claude']));
+        }
       })();
     },
     replaceDestinations: (entries) =>

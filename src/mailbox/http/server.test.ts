@@ -226,6 +226,20 @@ describe('mailbox HTTP server: operations', () => {
     ]);
   });
 
+  it('keeps new client lists outside the strict A6 machine records', async () => {
+    const db = new Database(inboundPath);
+    try {
+      db.prepare("INSERT INTO mesh_machines VALUES ('worker','online','[]')").run();
+      db.prepare("INSERT INTO mesh_machine_clients VALUES ('worker',?)").run(JSON.stringify(['claude', 'codex']));
+    } finally {
+      db.close();
+    }
+    const { results } = await call([{ op: 'snapshot', args: [null] }]);
+    const snapshot = results![0] as RunnerSnapshot;
+    expect(snapshot.meshMachines).toEqual([{ name: 'worker', status: 'online', projects: [] }]);
+    expect(snapshot.meshMachineClients).toEqual([{ name: 'worker', clients: ['claude', 'codex'] }]);
+  });
+
   it('never follows a heartbeat symlink planted in the container-writable session dir', async () => {
     const target = path.join(dir, 'outside');
     fs.symlinkSync(target, heartbeatPath);

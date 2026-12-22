@@ -307,14 +307,14 @@ const launchArgs = z.object({
 });
 const closeArgs = z.object({ address: z.string().min(1).max(100) });
 
-for (const action of ['spawn_agent', 'stop_agent'] as const) {
+for (const action of ['spawn_agent', 'spawn_agent_with_client', 'stop_agent'] as const) {
   registerDeliveryAction(
     action,
     async (content, session, outbound) => {
       if (!outbound) throw new Error(action + ' needs its outbound row');
       const { id, timestamp } = outbound;
       const caller = { sessionId: session.id, askedAt: timestamp ? Date.parse(timestamp) : Date.now() };
-      const args = (action === 'spawn_agent' ? launchArgs : closeArgs).safeParse(content);
+      const args = (action === 'stop_agent' ? closeArgs : launchArgs).safeParse(content);
       // The runner checks both before it writes the row.
       if (!args.success || !ajv.validate('peer#/components/schemas/Uuid', id))
         throw new Error('Invalid ' + action + ' request');

@@ -15,6 +15,7 @@ import {
   parseDestinationRecord,
   parseMeshPeerRecord,
   parseMeshMachineRecord,
+  parseMachineNames,
   type MeshMachineRecord,
   type MeshPeerRecord,
   parseInboundRecord,
@@ -78,7 +79,8 @@ export interface RunnerSnapshot {
   meshPeers: MeshPeerRecord[];
   /** Beside meshPeers, not in it: an older runner poisons its mailbox on an unknown peer field. */
   meshLaunchers: Array<{ address: string; spawnedBy: string }>;
-  meshMachines: MeshMachineRecord[];
+  meshMachines: Omit<MeshMachineRecord, 'clients'>[];
+  meshMachineClients: Array<{ name: string; clients: string[] }>;
   destinations: DestinationRecord[];
   routing: SessionRoutingRecord;
   state: StateRecord[];
@@ -326,6 +328,18 @@ function snapshot(session: RunnerSession, cursor: SnapshotCursor | null): Runner
     replySeqs,
     meshLaunchers: tableExists(inbound, 'mesh_launchers')
       ? (inbound.prepare('SELECT address, spawnedBy FROM mesh_launchers').all() as RunnerSnapshot['meshLaunchers'])
+      : [],
+    meshMachineClients: tableExists(inbound, 'mesh_machine_clients')
+      ? inbound
+          .prepare('SELECT name, clients FROM mesh_machine_clients ORDER BY name')
+          .all()
+          .map((row) =>
+            contained('mesh machine clients', () => {
+              const { name, clients } = row as { name: string; clients: string };
+              return { name, clients: parseMachineNames(clients) };
+            }),
+          )
+          .filter(defined)
       : [],
     meshMachines: tableExists(inbound, 'mesh_machines')
       ? inbound

@@ -46,21 +46,23 @@ The default hop limit permits 20 accepted messages per pair, counting both direc
 
 Every mesh member can start work on an enrolled machine that offers it and close any agent launched through the mesh. Neither action asks for approval. Consider what a group reads and which machines it can reach before adding it. A group outside the mesh receives a refusal.
 
-Use `list_peers({})` to see the machines and whether they are online. Use `list_peers({"projects":true})` for their project folders. The target daemon decides which folders it trusts, which model to use by default and how many agents can run. A container must name the machine.
+Use `list_peers({})` to see each machine's status and its `clients`. Use `list_peers({"projects":true})` to include project folders. Both clients use the same projects. The target daemon decides which folders it trusts, which model to use by default and how many agents can run. A container must name the machine.
 
-Call `spawn_agent` with a plain text brief of at most 32,768 UTF-8 bytes. The brief cannot start with a slash after whitespace. Add `model` to select a model.
+Call `spawn_agent` with a plain text brief of at most 32,768 UTF-8 bytes. The brief cannot start with a slash after whitespace. Omit `client` for Claude Code or set it to `claude`. To use Codex, choose a machine listing `codex` and set `client` as shown below. The optional `model` selects a model for that client.
 
 ```json
-{"machine":"worker","project":"sample","name":"review","brief":"Check the test failures and report the cause."}
+{"machine":"worker","project":"sample","name":"review","client":"codex","brief":"Check the test failures and report the cause."}
 ```
 
-The brief arrives as a peer message. Each turn's final answer goes to the launching conversation, including turns started by another member. Use the returned address with `send_message` for follow-ups. A launched peer has `spawned_by` in the `list_peers` result and `spawnedBy` on the wire. It stays listed while idle. Use `stop_agent({"address":"review@sample:worker"})` to close it. Check `kept` for a worktree the machine retained. Owner-started sessions cannot be closed this way.
+The brief arrives as a peer message. Each turn's final answer goes to the launching conversation, including turns started by another member. Use the returned address with `send_message` for follow-ups. A launched peer has `spawned_by` in the `list_peers` result and `spawnedBy` on the wire. It stays listed while idle. Use `stop_agent({"address":"review@sample:worker"})` to close it. Check `kept` for a worktree the machine retained. Codex closes by archiving its thread and leaves no worktree. Owner-started sessions cannot be closed this way.
 
 The tools wait up to 45 seconds. An outcome that comes more than 40 seconds after the call arrives as a notice in the same chat. Repeating the tool call creates another request. A refusal includes a reason, and a launch can also return known machines or projects. The host refuses a launch it picks up more than 40 seconds after the call, for example after a restart. If the tool call is interrupted, an outcome from its first 40 seconds is not repeated in the chat, so check `list_peers`.
 
 ### Hub protocol
 
-The hub advertises `spawn` in both hello responses. The latest signed hello replaces the machine's capability and offer. A heartbeat can update its projects. Signed `GET /peer/peers` includes all offering machines even with a peer filter. An empty project list can mean the machine still hosts agents after its launch root was removed.
+The hub advertises `spawn` and `spawn-clients` in both hello responses. The latest signed hello replaces the machine's capability and offer. A heartbeat with `spawn` replaces both projects and clients. Without `spawn`, a heartbeat leaves the offer unchanged. An offer without `clients` means `["claude"]`. Signed `GET /peer/peers` includes all offering machines even with a peer filter. An empty project list can mean the machine still hosts agents after its launch root was removed.
+
+Send `client` on `POST /peer/spawns` only for a non-default client and only if the hub advertises `spawn-clients`. An older hub could silently launch Claude Code. A machine that offers launches but lacks the requested client gets no event. The hub returns HTTP 409 with `spawn_unsupported`, for example `worker does not launch Codex agents.` Reusing a launch UUID with a different client returns `id_conflict`. Omitted and explicit `claude` are equivalent. The `spawn` event carries `client` only for other clients.
 
 Signed `POST /peer/spawns` and `POST /peer/stops` return the current result. Retry with the same UUID and arguments. A daemon's new requests share its message rate limit. An agent's requests are limited per chat session. Offline or unsupported machines get no work. Only the target can take the logged event with an applied `starting` report. The hub gives it 40 seconds from creation to do so and 120 seconds from creation to finish. A missed first deadline means `not_started`. A later outcome can replace `timed_out`. The hub skips final requests on replay and logs the outcome as an `agent` event for a requesting daemon.
 

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 
-import { closeSessionDb, initTestSessionDb } from '../mailbox/sqlite/connection.js';
+import { closeSessionDb, getInboundDb, initTestSessionDb } from '../mailbox/sqlite/connection.js';
 import { getUndeliveredMessages } from '../db/messages-out.js';
-import { createAgent } from './agents.js';
+import { createAgent, spawnAgent } from './agents.js';
 
 beforeEach(() => initTestSessionDb());
 afterEach(() => closeSessionDb());
@@ -32,8 +32,8 @@ describe('create_agent', () => {
 });
 
 it('requires a machine and returns an inline result for each UUID system row', async () => {
-  const { spawnAgent, stopAgent } = await import('./agents.js');
-  const { getInboundDb, getOutboundDb } = await import('../mailbox/sqlite/connection.js');
+  const { stopAgent } = await import('./agents.js');
+  const { getOutboundDb } = await import('../mailbox/sqlite/connection.js');
   const launch = { project: 'sample', name: 'test', brief: 'Check tests' };
   expect((await spawnAgent.handler(launch)).isError).toBe(true);
   expect(getUndeliveredMessages()).toHaveLength(0);
@@ -60,8 +60,28 @@ it('requires a machine and returns an inline result for each UUID system row', a
   expect(getUndeliveredMessages()).toHaveLength(2);
 });
 
+it('limits client choices, omits claude and never sends Codex to a legacy host', async () => {
+  const args = { machine: 'worker', project: 'sample', name: 'test', brief: 'Check tests' };
+  const submit = (client: string) => spawnAgent.handler({ ...args, client }, { signal: AbortSignal.abort() });
+  expect(spawnAgent.tool.inputSchema.properties?.client).toMatchObject({ enum: ['claude', 'codex'] });
+  const db = getInboundDb();
+  db.prepare("INSERT INTO mesh_machines VALUES ('worker','online','[]')").run();
+  expect((await submit('other')).isError).toBe(true);
+  expect(JSON.parse(String((await submit('codex')).content[0].text))).toMatchObject({
+    started: false,
+    reason: 'The hub does not advertise Codex launches.',
+  });
+  expect(getUndeliveredMessages()).toHaveLength(0);
+  await submit('claude');
+  db.prepare("INSERT INTO mesh_machine_clients VALUES ('worker',?)").run(JSON.stringify(['claude', 'codex']));
+  await submit('codex');
+  expect(getUndeliveredMessages().map((row) => JSON.parse(row.content))).toEqual([
+    { action: 'spawn_agent', ...args },
+    { action: 'spawn_agent_with_client', ...args, client: 'codex' },
+  ]);
+});
+
 it('does not claim a pending launch was refused after 45 seconds', async () => {
-  const { spawnAgent } = await import('./agents.js');
   const { spyOn } = await import('bun:test');
   const clock = spyOn(Date, 'now');
   try {
