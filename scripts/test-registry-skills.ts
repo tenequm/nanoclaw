@@ -30,7 +30,7 @@ import {
   validate,
 } from './skill-directives.js';
 import { gitFetchBranchCommand } from './git-fetch-branch.js';
-import { refreshInstalledSkills, resolveRegistryRemote } from './update-skills.js';
+import { detectInstalledSkills, refreshInstalledSkills, resolveRegistryRemote } from './update-skills.js';
 import { verifyProviderContracts } from './provider-contract-verifier.js';
 import { parseProviderDescriptor } from '../setup/providers/skill-descriptor.js';
 
@@ -458,6 +458,13 @@ async function testSkill(
   }
 }
 
+/** Installed skills by name. `except` leaves out what the core under test already carried, as a fork's does. */
+function installedSkills(root: string, except: string[] = []): string[] {
+  return detectInstalledSkills(root)
+    .map(({ name }) => name)
+    .filter((name) => !except.includes(name));
+}
+
 async function testCombinedProviders(skills: RegistrySkill[]): Promise<void> {
   const refs = resolveRegistryRefs();
   const selected = selectCombinedProviders(skills, registrySourceCheck(refs));
@@ -473,6 +480,7 @@ async function testCombinedProviders(skills: RegistrySkill[]): Promise<void> {
     git(['checkout', '--quiet', '--detach', git(['rev-parse', 'HEAD'])], root);
     await command('pnpm install --frozen-lockfile --prefer-offline', root);
     await command('bun install --frozen-lockfile', join(root, 'container/agent-runner'));
+    const carried = installedSkills(root);
 
     for (const meta of selected) {
       console.log(`\n==> ${meta.skill}`);
@@ -485,7 +493,7 @@ async function testCombinedProviders(skills: RegistrySkill[]): Promise<void> {
     git(['update-ref', 'refs/heads/providers', refs.providers], root);
     git(['remote', 'remove', 'origin'], root);
     git(['remote', 'add', 'skill-ci', '.'], root);
-    const report = await refreshInstalledSkills(root, 'all', {
+    const report = await refreshInstalledSkills(root, installedSkills(root, carried), {
       exec: (cmd, cwd) => command(cmd, cwd),
     });
     const expected = selected.map(({ provider }) => provider).sort();
@@ -832,6 +840,7 @@ async function testProviderPayloadSwitch(commit: string): Promise<void> {
     git(['checkout', '--quiet', '--detach', git(['rev-parse', 'HEAD'])], root);
     await command('pnpm install --frozen-lockfile --prefer-offline', root);
     await command('bun install --frozen-lockfile', join(root, 'container/agent-runner'));
+    const carried = installedSkills(root);
 
     const moved = discover(join(root, '.claude/skills'))
       .filter((meta) => meta.provider && !meta.branches.length)
@@ -890,7 +899,7 @@ async function testProviderPayloadSwitch(commit: string): Promise<void> {
     // No registry ref or remote is left, so a refresh that still reads the branch fails.
     git(['update-ref', '-d', 'refs/remotes/skill-ci/providers'], root);
     git(['remote', 'remove', 'origin'], root);
-    const report = await refreshInstalledSkills(root, 'all', {
+    const report = await refreshInstalledSkills(root, installedSkills(root, carried), {
       exec: (cmd, cwd) => command(cmd, cwd),
     });
     const expected = moved.map(({ current }) => current.provider).sort();
