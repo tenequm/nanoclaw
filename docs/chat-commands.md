@@ -237,6 +237,10 @@ messaging-group wirings and emits a grant list:
 - **Private DM chats:** one `chat` grant when the DM's own user is an admin/owner
   over a wired agent.
 
+The popup ends with `/compact` and `/clear` after `/restart`. Both go through
+the admin gate to the agent, including group taps like `/compact@botname`.
+The runner removes the bot suffix before dispatch.
+
 Grants are per chat, never per topic (Telegram command scopes cannot target a
 forum topic), so multiple topics that share one chat id are folded together and
 their wired-agent admin sets are unioned. `/voice` is added to a chat's grants
@@ -257,7 +261,7 @@ server-side scopes with the current grants at adapter startup:
    `all_private_chats`, `all_group_chats`, `all_chat_administrators`) plus every
    previously-applied per-chat scope no longer granted (revoked admins, unwired
    chats).
-4. `setMyCommands` for each current grant scope.
+4. `setMyCommands` for every current grant, including unchanged scopes, so a restart refreshes the list.
 5. Persist the applied scope set back to `telegram_command_scopes` for the next
    run's diff.
 

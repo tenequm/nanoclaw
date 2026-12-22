@@ -9,6 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { Bot } from 'grammy';
 import { Effect } from 'effect';
 import { buildCommandGroup } from './telegram-grammy/commands/command-group.js';
+import { COMMAND_ORDER } from '../commands/types.js';
 import { commandList } from './telegram-grammy/commands/scope-sync.js';
 import type { AdapterRuntime } from './telegram-grammy/runtime.js';
 import type { CommandMenus } from './telegram-grammy/commands/menus.js';
@@ -1001,10 +1002,15 @@ describe('native Telegram /voice', () => {
 });
 
 describe('Telegram command menus', () => {
-  it('register /voice as an ephemeral command and nothing else', () => {
-    expect(commandList(['voice', 'status'])).toEqual([
+  it('lists agent commands last and makes only /voice ephemeral', () => {
+    expect(commandList(['voice', ...COMMAND_ORDER])).toEqual([
       { command: 'voice', description: expect.any(String), is_ephemeral: true },
       { command: 'status', description: expect.any(String) },
+      { command: 'model', description: expect.any(String) },
+      { command: 'config', description: expect.any(String) },
+      { command: 'restart', description: expect.any(String) },
+      { command: 'compact', description: expect.stringMatching(/\S/) },
+      { command: 'clear', description: expect.stringMatching(/\S/) },
     ]);
   });
 });

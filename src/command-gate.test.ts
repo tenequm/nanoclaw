@@ -139,6 +139,7 @@ describe('gate and runner agree on command names', () => {
       granted_by: null,
       granted_at: now(),
     });
+    expect(await gateCommand('/compact@somebot', 'telegram:owner', 'ag-1', 'telegram')).toEqual({ action: 'pass' });
     expect(await gateCommand('/clear@somebot', 'telegram:owner', 'ag-1')).toEqual({ action: 'pass' });
   });
 

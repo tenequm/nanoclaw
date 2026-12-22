@@ -18,8 +18,7 @@
  * command's popup scope to its handler scope, which would leak a default-scope
  * popup to every user once the commands carry default handlers. Doing the
  * registration here keeps popups admin-only while the CommandGroup handles the
- * commands for everyone. The command set / descriptions still come from the
- * single source of truth (COMMANDS, in the order each grant lists them).
+ * host commands for everyone. Agent commands appear only in the popup.
  *
  * Every Telegram call is individually tolerant: a failure is logged and the
  * janitor moves on. The whole thing is wrapped so a Telegram outage at
@@ -31,7 +30,7 @@ import { Effect } from 'effect';
 import type { Api } from 'grammy';
 import type { BotCommand, BotCommandScope } from 'grammy/types';
 
-import { COMMANDS, type CommandName } from '../../../commands/index.js';
+import { AGENT_MENU_COMMANDS, COMMANDS, type CommandName } from '../../../commands/index.js';
 import {
   getAppliedCommandScopes,
   replaceAppliedCommandScopes,
@@ -55,11 +54,12 @@ const ALWAYS_PURGE_SCOPES: BotCommandScope[] = [
  * answer it privately even where the bot is not a chat admin.
  */
 export function commandList(names: readonly CommandName[]): BotCommand[] {
-  return names.map((name) => ({
+  const host = names.map((name) => ({
     command: name,
     description: COMMANDS[name].description,
     ...(name === 'voice' ? { is_ephemeral: true } : {}),
   }));
+  return [...host, ...AGENT_MENU_COMMANDS];
 }
 
 /** Numeric id out of a `telegram:<id>` platform/user id. NaN-safe (returns null). */

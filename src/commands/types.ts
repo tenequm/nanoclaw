@@ -57,10 +57,16 @@ export const COMMANDS: Record<CommandName, CommandSpec> = {
 };
 
 /**
- * Canonical command order for popups and pickers (also the admin popup set):
+ * Host command order for popups and pickers:
  * read-only /status first, then the mutating trio. /voice leads it per chat, where it applies.
  */
 export const COMMAND_ORDER: readonly CommandName[] = ['status', 'model', 'config', 'restart'] as const;
+
+// COMMANDS is also the host gate. These popup entries must reach the agent.
+export const AGENT_MENU_COMMANDS = [
+  { command: 'compact', description: 'Summarize the conversation to free up context' },
+  { command: 'clear', description: 'Start a fresh session' },
+] as const;
 
 // --- Model catalog ---
 
