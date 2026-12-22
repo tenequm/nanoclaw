@@ -48,7 +48,7 @@ Every mesh member can start work on an enrolled machine that offers it and close
 
 Use `list_peers({})` to see each machine's status and its `clients`. Use `list_peers({"projects":true})` to include project folders. Both clients use the same projects. The target daemon decides which folders it trusts, which model to use by default and how many agents can run. A container must name the machine.
 
-Call `spawn_agent` with a plain text brief of at most 32,768 UTF-8 bytes. The brief cannot start with a slash after whitespace. Omit `client` for Claude Code or set it to `claude`. To use Codex, choose a machine listing `codex` and set `client` as shown below. The optional `model` selects a model for that client. An agent container started before this option existed ignores `client` and launches Claude Code, so restart the groups in the mesh after the upgrade.
+Call `spawn_agent` with a plain text brief of at most 32,768 UTF-8 bytes. The brief cannot start with a slash after whitespace. Omit `client` for Claude Code or set it to `claude`. To use Codex or Antigravity, choose a machine listing `codex` or `agy` and set `client` as shown below. The optional `model` selects a model for that client. An agent container started before this option existed ignores `client` and launches Claude Code, so restart the groups in the mesh after the upgrade.
 
 ```json
 {"machine":"worker","project":"sample","name":"review","client":"codex","brief":"Check the test failures and report the cause."}

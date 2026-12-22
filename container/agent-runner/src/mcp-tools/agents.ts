@@ -80,13 +80,13 @@ export const createAgent: McpToolDefinition = {
 // The host stops writing inline results 40 s after the row (TOOL_READS_WITHIN_MS in src/channels/peer/spawn.ts).
 const WAIT_MS = 45000;
 
-// Strict: a dropped misspelling of client would launch Claude Code when Codex was asked for.
+// Strict: a dropped misspelling of client would launch Claude Code when another client was asked for.
 const launchArgs = z.strictObject({
   machine: z.string().min(1).max(16).describe('Machine from list_peers.'),
   project: z.string().min(1).max(100).describe('Project folder from list_peers with projects enabled.'),
   name: z.string().min(1).max(40),
   brief: z.string().min(1).describe('Plain text task, at most 32 KiB. Only this message is shared.'),
-  client: z.enum(['claude', 'codex']).optional().describe('Coding agent to run. Default: claude.'),
+  client: z.enum(['claude', 'codex', 'agy']).optional().describe('Coding agent to run. Default: claude.'),
   model: z
     .string()
     .regex(/^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,99}$/)
@@ -116,14 +116,15 @@ function meshTool(
         return err(issue.code === 'unrecognized_keys' ? issue.message : 'Invalid ' + issue.path.join('.'));
       }
       const input = parsed.data;
-      const codex = 'brief' in input && input.client === 'codex';
-      if (codex && !hostKnowsClients()) {
-        const reason = 'No machine is known to launch Codex agents, so nothing was started. Check list_peers.';
+      const client = 'brief' in input && input.client !== 'claude' ? input.client : undefined;
+      const label = client === 'agy' ? 'Antigravity' : 'Codex';
+      if (client && !hostKnowsClients()) {
+        const reason = 'No machine is known to launch ' + label + ' agents, so nothing was started. Check list_peers.';
         return ok(JSON.stringify({ started: false, reason, known: [] }));
       }
       if ('brief' in input && input.client === 'claude') delete input.client;
       // A host rolled back with this row in flight would strip client from spawn_agent and launch Claude Code.
-      const action = codex ? 'spawn_agent_with_client' : name;
+      const action = client ? 'spawn_agent_with_client' : name;
       const id = randomUUID();
       await writeMessageOut({ id, kind: 'system', content: JSON.stringify({ action, ...input }) });
       const deadline = Date.now() + WAIT_MS;
@@ -142,9 +143,9 @@ function meshTool(
           break;
         }
       }
-      if (codex && !hostKnowsClients()) {
+      if (client && !hostKnowsClients()) {
         const reason =
-          'The hub stopped offering Codex launches, so ' + input.name + ' may never start. Check list_peers before retrying.';
+          'The hub stopped offering ' + label + ' launches, so ' + input.name + ' may never start. Check list_peers before retrying.';
         return ok(JSON.stringify({ started: false, reason, known: [] }));
       }
       return ok(
@@ -171,7 +172,7 @@ function meshTool(
 
 export const spawnAgent = meshTool(
   'spawn_agent',
-  'Start a Claude Code or Codex agent in a project on a mesh machine. Each turn sends its final answer back here. Send follow-ups with send_message.',
+  'Start a Claude Code, Codex or Antigravity agent in a project on a mesh machine. Each turn sends its final answer back here. Send follow-ups with send_message.',
   launchArgs,
 );
 export const stopAgent = meshTool(

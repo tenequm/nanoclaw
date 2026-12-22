@@ -127,7 +127,8 @@ async function checkTarget(name: string, client?: string) {
   if (machine.spawn_projects === null) fail(409, 'spawn_unsupported', name + ' does not launch agents.');
   if (!isOnline(machine.last_seen_at)) fail(409, 'machine_offline', name + ' is offline.');
   if (client !== undefined && !JSON.parse(machine.spawn_clients).includes(client)) {
-    const label = client === SpawnClient.codex ? 'Codex' : client === SpawnClient.claude ? 'Claude Code' : client;
+    const labels: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' };
+    const label = labels[client] ?? client;
     fail(409, 'spawn_unsupported', name + ' does not launch ' + label + ' agents.');
   }
   return machine.id;

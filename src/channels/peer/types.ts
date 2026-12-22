@@ -66,7 +66,7 @@ export type HopChain = string[];
  */
 export type ErrorCode = string;
 /**
- * The coding agent a launch runs (A7).
+ * The coding agent a launch runs (A7; agy is A8).
  */
 export type SpawnClient = string;
 /**
@@ -865,7 +865,7 @@ export interface SpawnRequest {
    */
   model: string | null;
   /**
-   * The coding agent a launch runs (A7).
+   * The coding agent a launch runs (A7; agy is A8).
    */
   client?: string;
   /**
@@ -1049,7 +1049,7 @@ export interface SpawnEvent {
   name: string;
   model: string | null;
   /**
-   * The coding agent a launch runs (A7).
+   * The coding agent a launch runs (A7; agy is A8).
    */
   client?: string;
   createdAt: Ms;
@@ -1417,9 +1417,9 @@ export interface McpSpawnAgentArguments {
    */
   machine?: string;
   /**
-   * Coding agent to run: claude or codex. Default: claude.
+   * Coding agent to run: claude, codex or agy. Default: claude.
    */
-  client?: 'claude' | 'codex';
+  client?: 'claude' | 'codex' | 'agy';
   /**
    * Model alias or id of that client. Default: the machine's own default.
    */
@@ -1685,7 +1685,7 @@ export const DropReason = {
   interrupted: 'interrupted',
   route_failed: 'route_failed',
 } as const;
-export const SpawnClient = { claude: 'claude', codex: 'codex' } as const;
+export const SpawnClient = { claude: 'claude', codex: 'codex', agy: 'agy' } as const;
 export const AgentState = { pending: 'pending', started: 'started', stopped: 'stopped', failed: 'failed' } as const;
 export const AgentReason = {
   unknown_project: 'unknown_project',

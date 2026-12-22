@@ -881,6 +881,8 @@ it('refuses unoffered clients on A6 and updated machines, replacing clients only
   await heartbeat({ spawn: { projects: ['sample'], clients: ['claude', 'codex'] } });
   await heartbeat();
   expect(await directory()).toMatchObject({ machines: [{ clients: ['claude', 'codex'] }] });
+  const agy = await asker.call('POST', '/peer/spawns', { ...request, id: randomUUID(), client: 'agy' });
+  expect(await agy.json()).toMatchObject({ message: 'worker does not launch Antigravity agents.' });
   // An A6 daemon's changed offer names no clients.
   await heartbeat({ spawn: { projects: ['sample'] } });
   expect(await directory()).toMatchObject({ machines: [{ clients: ['claude'] }] });

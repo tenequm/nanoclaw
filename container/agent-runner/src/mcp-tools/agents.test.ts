@@ -61,10 +61,14 @@ it('requires a machine and returns an inline result for each UUID system row', a
 it('limits client choices, omits claude and never sends Codex to a legacy host', async () => {
   const args = { machine: 'worker', project: 'sample', name: 'test', brief: 'Check tests' };
   const submit = (client: string) => spawnAgent.handler({ ...args, client }, { signal: AbortSignal.abort() });
-  expect(spawnAgent.tool.inputSchema.properties?.client).toMatchObject({ enum: ['claude', 'codex'] });
+  expect(spawnAgent.tool.inputSchema.properties?.client).toMatchObject({ enum: ['claude', 'codex', 'agy'] });
   const db = getInboundDb();
   db.prepare("INSERT INTO mesh_machines VALUES ('worker','online','[]')").run();
   expect((await submit('other')).isError).toBe(true);
+  expect(JSON.parse(String((await submit('agy')).content[0].text))).toMatchObject({
+    started: false,
+    reason: expect.stringContaining('No machine is known to launch Antigravity agents'),
+  });
   expect(JSON.parse(String((await submit('codex')).content[0].text))).toMatchObject({
     started: false,
     reason: expect.stringContaining('No machine is known to launch Codex agents'),

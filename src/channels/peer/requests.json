@@ -124,7 +124,7 @@
         }
       },
       "SpawnClient": {
-        "description": "The coding agent a launch runs (A7).",
+        "description": "The coding agent a launch runs (A7; agy is A8).",
         "type": "string",
         "x-amesh-open": true
       },
