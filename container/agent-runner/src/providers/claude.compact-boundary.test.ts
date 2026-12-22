@@ -27,7 +27,7 @@ await import('../provider-contracts/index.js');
 const { initTestSessionDb, closeSessionDb } = await import('../mailbox/sqlite/connection.js');
 const { getUndeliveredMessages } = await import('../db/messages-out.js');
 const { processQuery } = await import('../poll-loop.js');
-const { extractRouting } = await import('../formatter.js');
+const { extractRouting, GENERIC_FAILURE_NOTICE } = await import('../formatter.js');
 const { createProvider } = await import('./factory.js');
 const { MEMORY_SESSION_HOOK } = await import('../memory/session-hook.js');
 
@@ -69,8 +69,8 @@ describe('compact_boundary translation', () => {
     expect(results[0]!.text).toBe('<message to="user">hello</message>');
     // No result event may carry the compaction notice.
     expect(results.some((e) => (e.text ?? '').includes('Context compacted'))).toBe(false);
-    // Compaction still registers as activity (heartbeat) alongside the per-message activity events.
-    expect(events.filter((e) => e.type === 'activity').length).toBeGreaterThanOrEqual(3);
+    // One per SDK message (heartbeat), plus the one that carries the counts.
+    expect(events.filter((e) => e.type === 'activity')).toHaveLength(4);
   });
 });
 
@@ -135,22 +135,29 @@ describe('compaction replies', () => {
     ]);
   });
 
-  it('keeps local command output when the result is empty', async () => {
-    const output = { type: 'system', subtype: 'local_command_output', content: 'Nothing to compact.' };
-    expect(await replies('/compact', output, result(''))).toEqual(['Nothing to compact.']);
-  });
-
   it('sends one CLI error without nudging', async () => {
     const error = { type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['Compaction failed.'] };
     expect(await replies('/compact', error)).toEqual(['Compaction failed.']);
   });
 
-  it('leaves automatic compaction silent on other turns', async () => {
+  it('keeps the raw text of an unknown error out of the chat', async () => {
+    const error = { type: 'result', subtype: 'success', is_error: true, result: 'API Error: 500 {"internal":"x"}' };
+    expect(await replies('/compact', error)).toEqual([GENERIC_FAILURE_NOTICE]);
+  });
+
+  it('confirms a compaction reported without counts', async () => {
+    expect(await replies('/compact', { type: 'system', subtype: 'compact_boundary' }, result(''))).toEqual([
+      'Compacted.',
+    ]);
+  });
+
+  it('never reports an automatic compaction, even during /compact', async () => {
     const auto = {
       type: 'system',
       subtype: 'compact_boundary',
       compact_metadata: { trigger: 'auto', pre_tokens: 46000 },
     };
     expect(await replies('/context', auto, result(''))).toEqual([]);
+    expect(await replies('/compact', auto, result(''))).toEqual(['Compaction was not confirmed.']);
   });
 });

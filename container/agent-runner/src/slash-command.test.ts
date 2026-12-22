@@ -102,10 +102,15 @@ describe('no-answer nudge after a slash command', () => {
   const nudged = (prompts: string[]) => prompts.map((p) => p.includes('ended without a reply'));
 
   /** Prompts the provider got, every one of them answered with an empty result. */
-  async function promptsFrom(insert: () => void, drive: (prompts: string[]) => Promise<void>): Promise<string[]> {
+  async function promptsFrom(
+    insert: () => void,
+    drive: (prompts: string[]) => Promise<void>,
+    onPrompt?: (prompt: string) => void,
+  ): Promise<string[]> {
     const prompts: string[] = [];
     const provider = new MockProvider({}, (input) => {
       prompts.push(input);
+      onPrompt?.(input);
       return '';
     });
     insert();
@@ -148,6 +153,35 @@ describe('no-answer nudge after a slash command', () => {
     expect(nudged(prompts)).toEqual([false, true]);
   });
 
+  it('answers a question beside a command addressed to another bot, and does not run the command', async () => {
+    const prompts = await promptsFrom(
+      () => {
+        insertChat('m-other', '/compact@otherbot', 0);
+        insertChat('m-question', 'what is left?');
+      },
+      (seen) => waitFor(() => seen.length === 2, 3000),
+    );
+    expect(prompts[0]).toStartWith('<context');
+    expect(prompts[0]).toContain('/compact@otherbot');
+    expect(prompts[0]).toContain('what is left?');
+  });
+
+  it('clears before a later native command, not after it', async () => {
+    const cleared: boolean[] = [];
+    await promptsFrom(
+      () => {
+        insertChat('m-clear', '/clear');
+        insertChat('m-context', '/context');
+      },
+      (seen) =>
+        waitFor(() => {
+          if (seen.length === 1) cleared.push(getUndeliveredMessages().length === 1);
+          return seen.length === 1;
+        }, 3000),
+    );
+    expect(cleared).toEqual([true]);
+  });
+
   it('runs a group tap alone and leaves earlier context unclaimed until a wake', async () => {
     const prompts = await promptsFrom(
       () => {
@@ -172,12 +206,17 @@ describe('no-answer nudge after a slash command', () => {
       () => {
         insertChat('restart', 'resume work');
         getInboundDb().exec("UPDATE messages_in SET on_wake = 1 WHERE id = 'restart'");
+        insertChat('cancelled', 'cancelled meanwhile');
         insertChat('compact', '/compact');
       },
       (seen) => waitFor(() => seen.length === 3, 3000),
+      (prompt) => {
+        if (prompt === '/compact') getInboundDb().exec("DELETE FROM messages_in WHERE id = 'cancelled'");
+      },
     );
     expect(prompts[0]).toBe('/compact');
     expect(prompts[1]).toContain('resume work');
+    expect(prompts[1]).not.toContain('cancelled meanwhile');
     expect(nudged(prompts)).toEqual([false, false, true]);
   });
 
@@ -190,11 +229,17 @@ describe('no-answer nudge after a slash command', () => {
     );
     const queries: string[] = [];
     const pending: string[][] = [];
+    let aborts = 0;
     class RecordingProvider extends MockProvider {
       query(input: QueryInput) {
         queries.push(input.prompt);
         pending.push(getPendingMessages().map((m) => m.id));
         const query = super.query(input);
+        const abort = query.abort;
+        query.abort = () => {
+          aborts++;
+          abort();
+        };
         if (input.prompt.startsWith('/compact')) {
           const events = query.events;
           query.events = (async function* () {
@@ -222,6 +267,7 @@ describe('no-answer nudge after a slash command', () => {
     });
     try {
       await waitFor(() => getUndeliveredMessages().some((m) => JSON.parse(m.content).text === 'one answer'), 3000);
+      expect(aborts).toBe(0);
     } finally {
       controller.abort();
       await loop;

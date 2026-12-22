@@ -134,13 +134,11 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
 
   let pollCount = 0;
   let isFirstPoll = true;
-  let deferredWake: MessageInRow[] | undefined;
   let startForCall = process.env.NANOCLAW_WAKE_REASON === 'voice-call' && config.provider.startsIdle === true;
   while (true) {
     if (config.signal?.aborted) return;
     // Skip system messages — they're responses for MCP tools (e.g., ask_user_question)
-    const messages = deferredWake ?? getPendingMessages(isFirstPoll).filter((m) => m.kind !== 'system');
-    deferredWake = undefined;
+    const messages: MessageInRow[] = getPendingMessages(isFirstPoll).filter((m) => m.kind !== 'system');
     isFirstPoll = false;
     pollCount++;
 
@@ -183,23 +181,22 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
     const isUploadTrace = (m: MessageInRow) =>
       (m.kind === 'chat' || m.kind === 'chat-sdk') && !isSessionEcho(m) && isUploadTraceCommand(m);
     const isCommand = (m: MessageInRow) => isClear(m) || isUploadTrace(m);
-    // Native commands only dispatch as the first input of a fresh query.
-    const nativeCommand =
+    // A native command only dispatches as the first input of a fresh query, so
+    // admin commands run one at a time, in order, before anything else waiting.
+    const command =
       nativeSlashCommands &&
       messages.find(
         (m) =>
+          m.trigger === 1 &&
           (m.kind === 'chat' || m.kind === 'chat-sdk') &&
-          !isCommand(m) &&
           categorizeMessage(m, config.providerName).category === 'admin',
       );
-    // on_wake rows are invisible after the first poll. Keep that batch until they run.
-    if (nativeCommand && messages.some((m) => m !== nativeCommand && m.on_wake)) {
-      deferredWake = messages.filter((m) => m !== nativeCommand);
-    }
+    // Only a first poll sees on_wake rows: repeat it while one waits behind the command.
+    if (command) isFirstPoll = messages.some((m) => m !== command && m.on_wake);
     // Context rows beside a command never wake a turn on their own (the
     // accumulate gate above): they stay pending for the next message.
-    const batch = nativeCommand
-      ? [nativeCommand]
+    const batch = command
+      ? [command]
       : messages.some((m) => m.trigger === 1 && !isCommand(m))
         ? messages
         : messages.filter(isCommand);
@@ -265,7 +262,8 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
     // Routed from the messages the turn answers: a command or a task its
     // script skipped never sets the thread.
     const routing = extractRouting(keep);
-    routing.nativeCommandWake = !!nativeCommand;
+    // /clear and /upload-trace never get here, so this one is the provider's.
+    routing.nativeCommandWake = !!command;
 
     // Format messages: passthrough commands get raw text (only if the
     // provider natively handles slash commands), others get XML.
@@ -307,7 +305,8 @@ function formatMessagesWithCommands(
   for (const msg of messages) {
     if (nativeSlashCommands && (msg.kind === 'chat' || msg.kind === 'chat-sdk')) {
       const cmdInfo = categorizeMessage(msg, providerName);
-      if (cmdInfo.category === 'passthrough' || cmdInfo.category === 'admin') {
+      // An admin command nobody addressed to this agent (/compact@otherbot) is only context.
+      if (cmdInfo.category === 'passthrough' || (cmdInfo.category === 'admin' && msg.trigger === 1)) {
         // Flush normal batch first
         if (normalBatch.length > 0) {
           parts.push(formatMessages(normalBatch));
@@ -619,7 +618,6 @@ export async function processQuery(
   }, ACTIVE_POLL_INTERVAL_MS);
 
   try {
-    if (compact) query.end();
     for await (const event of query.events) {
       handleEvent(event, routing);
       touchHeartbeat();
@@ -634,21 +632,23 @@ export async function processQuery(
         // Claude session with no prior context.
         setContinuation(providerName, event.continuation);
       } else if (compact) {
-        // Command output is already addressed. Bypass model delivery and both corrective nudges.
+        // The runner replies itself (below), so skip block delivery and both nudges.
         if (event.type === 'activity' && event.compaction) {
           const { before, after } = event.compaction;
           const post = after == null ? '' : `, ${after.toLocaleString('en-US')} after`;
-          compactReply = `Compacted: ${before.toLocaleString('en-US')} tokens before${post}.`;
-        } else if (event.type === 'activity' && event.commandOutput) {
-          compactReply ??= event.commandOutput.trim() || undefined;
+          compactReply =
+            before == null ? 'Compacted.' : `Compacted: ${before.toLocaleString('en-US')} tokens before${post}.`;
         } else if (event.type === 'result') {
-          compactReply ??= event.error?.trim() || event.text?.trim() || undefined;
+          // As for any turn, an error's raw text stays out of the chat.
+          const text = event.isError ? (event.error ?? GENERIC_FAILURE_NOTICE) : event.text;
+          compactReply ??= text?.trim() || undefined;
           notifyExchangeComplete(onExchangeComplete, {
             prompt: initialPrompt,
             result: compactReply ?? '',
             continuation: queryContinuation ?? initialContinuation,
             status: event.isError ? 'error' : 'completed',
           });
+          query.end();
         }
       } else if (event.type === 'text') {
         // Assistant text emitted mid-turn (e.g. between tool calls). The
@@ -844,6 +844,7 @@ export async function processQuery(
         if (next) adoptTurn(next);
         else {
           answering = false;
+          // Nothing polls for follow-ups during a native command's query.
           if (routing.nativeCommandWake) query.end();
           enterIdle();
         }

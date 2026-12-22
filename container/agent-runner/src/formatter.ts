@@ -178,7 +178,7 @@ export interface RoutingContext {
   taskRun: boolean;
   /** Every non-echo row that woke this turn is a failure notice. */
   failureNoticeWake?: boolean;
-  /** The provider ran the admin command that woke this turn itself (/compact): an empty result is normal. */
+  /** The provider ran the admin command that woke this turn itself (/compact): an empty result is normal, and its query takes no follow-ups. */
   nativeCommandWake?: boolean;
 }
 

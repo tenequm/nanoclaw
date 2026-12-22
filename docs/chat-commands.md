@@ -27,8 +27,8 @@ Accumulated context joins the next ordinary wake.
 
 `/compact` accepts optional instructions. The runner replies in the same chat
 and thread with the token count before compaction and, when available, after it.
-If nothing was compacted, it relays the CLI's explanation when available.
-Automatic compaction stays silent.
+If nothing was compacted, it relays the CLI's explanation, or says that the
+compaction was not confirmed. Automatic compaction stays silent.
 
 ## Slack: the `!` prefix
 
@@ -273,7 +273,8 @@ server-side scopes with the current grants at adapter startup:
    `all_private_chats`, `all_group_chats`, `all_chat_administrators`) plus every
    previously-applied per-chat scope no longer granted (revoked admins, unwired
    chats).
-4. `setMyCommands` for every current grant, including unchanged scopes, so a restart refreshes the list.
+4. `setMyCommands` for each current grant scope, unchanged ones included, so a
+   restart refreshes the list.
 5. Persist the applied scope set back to `telegram_command_scopes` for the next
    run's diff.
 
