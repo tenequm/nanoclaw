@@ -150,7 +150,24 @@ export type DestinationRecord =
       agentGroupId: string;
     });
 
+export interface MeshMachineRecord {
+  name: string;
+  status: 'online' | 'offline';
+  projects: string[];
+}
+
+export function parseMeshMachineRecord(value: unknown): MeshMachineRecord {
+  if (!value || typeof value !== 'object' || !('projects' in value)) throw new Error('Invalid machine offer');
+  const { projects, ...fields } = value;
+  const row = strictRecord(fields, 'MeshMachineRecord', ['name', 'status']);
+  const names = typeof projects === 'string' ? JSON.parse(projects) : projects;
+  if (!Array.isArray(names) || !names.every((name) => typeof name === 'string'))
+    throw new Error('Invalid machine projects');
+  return { name: text(row, 'name'), status: oneOf(row, 'status', ['online', 'offline']), projects: names };
+}
+
 export interface MeshPeerRecord {
+  spawnedBy?: string;
   address: string;
   kind: 'agent' | 'session';
   machine: string | null;
@@ -161,6 +178,7 @@ export interface MeshPeerRecord {
 
 export function parseMeshPeerRecord(value: unknown): MeshPeerRecord {
   const row = strictRecord(value, 'MeshPeerRecord', [
+    'spawnedBy',
     'address',
     'kind',
     'machine',
@@ -169,6 +187,7 @@ export function parseMeshPeerRecord(value: unknown): MeshPeerRecord {
     'agentGroupId',
   ]);
   return {
+    ...(row.spawnedBy == null ? {} : { spawnedBy: text(row, 'spawnedBy') }),
     address: text(row, 'address'),
     kind: oneOf(row, 'kind', ['agent', 'session']),
     machine: nullableText(row, 'machine'),

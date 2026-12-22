@@ -136,7 +136,7 @@ describe('buildSystemPromptAddendum — reading messages', () => {
 it('resolves a mesh reply tag and its agent sender without adding the directory to the prompt', async () => {
   const { findByName, findByRouting } = await import('./destinations.js');
   getInboundDb()
-    .prepare('INSERT INTO mesh_peers VALUES (?, ?, ?, ?, ?, ?)')
+    .prepare('INSERT INTO mesh_peers VALUES (?, ?, ?, ?, ?, ?, NULL)')
     .run('reviewer', 'agent', null, null, 'busy', 'ag-reviewer');
   expect(findByName('reviewer')).toEqual(findByRouting('agent', 'ag-reviewer'));
   expect(findByName('reviewer')).toMatchObject({ type: 'agent', name: 'reviewer', agentGroupId: 'ag-reviewer' });

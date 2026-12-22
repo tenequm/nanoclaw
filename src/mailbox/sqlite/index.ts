@@ -185,13 +185,16 @@ export function wrapSqliteInbound(db: Database.Database, nextSequence = () => ne
         thread_id: record.threadId,
       });
     },
-    replaceMeshPeers: (entries) => {
+    replaceMeshPeers: (entries, machines = []) => {
       db.transaction(() => {
         db.prepare('DELETE FROM mesh_peers').run();
         const insert = db.prepare(
-          'INSERT INTO mesh_peers (address, kind, machine, project, status, agentGroupId) VALUES (@address, @kind, @machine, @project, @status, @agentGroupId)',
+          'INSERT INTO mesh_peers (address, kind, machine, project, status, agentGroupId, spawnedBy) VALUES (@address, @kind, @machine, @project, @status, @agentGroupId,@spawnedBy)',
         );
-        for (const entry of entries) insert.run(entry);
+        for (const entry of entries) insert.run({ ...entry, spawnedBy: entry.spawnedBy ?? null });
+        db.prepare('DELETE FROM mesh_machines').run();
+        const offer = db.prepare('INSERT INTO mesh_machines (name,status,projects) VALUES (?,?,?)');
+        for (const machine of machines) offer.run(machine.name, machine.status, JSON.stringify(machine.projects));
       })();
     },
     replaceDestinations: (entries) =>
@@ -536,8 +539,9 @@ export class SqliteAgentMailbox implements AgentMailbox {
     const writableOutbound = () => (outboundWriter ??= openOutboundDbRw(sessionMailboxPath(key, 'outbound')));
     try {
       if (!this.migrated.has(inboundPath)) {
-        if (!inbound.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mesh_peers'").get())
-          inbound.exec(MESH_PEERS_SCHEMA);
+        inbound.exec(MESH_PEERS_SCHEMA);
+        if (!inbound.prepare("SELECT 1 FROM pragma_table_info('mesh_peers') WHERE name='spawnedBy'").get())
+          inbound.exec('ALTER TABLE mesh_peers ADD COLUMN spawnedBy TEXT');
         migrateMessagesInTable(inbound);
         const deliveredColumns = inbound.prepare("PRAGMA table_info('delivered')").all();
         if (deliveredColumns.length > 0) migrateDeliveredTable(inbound);

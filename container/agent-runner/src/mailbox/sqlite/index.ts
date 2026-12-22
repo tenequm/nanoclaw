@@ -15,6 +15,7 @@ import {
   sqliteFindQuestionResponse,
   sqliteGetAllDestinations,
   sqliteGetMeshPeers,
+  sqliteGetMeshMachines,
   sqliteGetDeliveryStatus,
   sqliteGetMessageIn,
   sqliteGetMessageIdBySeq,
@@ -212,6 +213,9 @@ export class SqliteAgentMailbox implements AgentMailbox {
     return sqliteGetSessionRouting();
   }
 
+  getMeshMachines() {
+    return sqliteGetMeshMachines();
+  }
   getMeshPeers() {
     return sqliteGetMeshPeers();
   }

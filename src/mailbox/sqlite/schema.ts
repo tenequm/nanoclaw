@@ -5,8 +5,10 @@ export const MESH_PEERS_SCHEMA = `CREATE TABLE IF NOT EXISTS mesh_peers (
   machine TEXT,
   project TEXT,
   status TEXT NOT NULL,
-  agentGroupId TEXT
-);`;
+  agentGroupId TEXT,
+  spawnedBy TEXT
+);
+CREATE TABLE IF NOT EXISTS mesh_machines (name TEXT PRIMARY KEY,status TEXT NOT NULL,projects TEXT NOT NULL);`;
 
 export const INBOUND_SCHEMA = `
 CREATE TABLE IF NOT EXISTS messages_in (

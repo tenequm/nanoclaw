@@ -186,16 +186,20 @@ describe('HTTP mailbox transport, host and runner together', () => {
     const runner = await spawnRunner();
     const peer = {
       address: 'review@repo:test',
+      spawnedBy: 'lead',
       kind: 'session' as const,
       machine: 'test',
       project: 'repo',
       status: 'busy' as const,
       agentGroupId: null,
     };
-    await host.session(KEY, (mailbox) => mailbox.replaceMeshPeers([peer]));
+    const machines = [{ name: 'test', status: 'online' as const, projects: ['repo'] }];
+    await host.session(KEY, (mailbox) => mailbox.replaceMeshPeers([peer], machines));
     await runner.run(() => expect(runner.operations.getMeshPeers()).toEqual([peer]));
+    expect(runner.operations.getMeshMachines()).toEqual(machines);
     await host.session(KEY, (mailbox) => mailbox.replaceMeshPeers([]));
     await runner.run(() => expect(runner.operations.getMeshPeers()).toEqual([]));
+    expect(runner.operations.getMeshMachines()).toEqual([]);
   });
 
   it('reports a failed card delivery to the runner', async () => {

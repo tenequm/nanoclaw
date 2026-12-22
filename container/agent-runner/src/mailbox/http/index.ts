@@ -31,6 +31,8 @@ import { heartbeatPath } from '../../heartbeat.js';
 import {
   parseDestinationRecord,
   parseMeshPeerRecord,
+  parseMeshMachineRecord,
+  type MeshMachineRecord,
   type MeshPeerRecord,
   parseInboundRecord,
   parseOutboundRecord,
@@ -117,6 +119,7 @@ interface WireSnapshot {
   latestRoutes: Array<{ channelType: string; platformId: string; threadId: string | null; inReplyTo: string }>;
   replySeqs: Array<{ channelType: string; platformId: string; platformMessageId: string; sequence: number | null }>;
   meshPeers?: unknown[];
+  meshMachines?: unknown[];
   destinations: unknown[];
   routing: unknown;
   state: unknown[];
@@ -157,6 +160,7 @@ class Replica {
   latestRoutes = new Map<string, { threadId: string | null; inReplyTo: string }>();
   replySeqs = new Map<string, number | null>();
   meshPeers: MeshPeerRecord[] = [];
+  meshMachines: MeshMachineRecord[] = [];
   destinations: Destination[] = [];
   routing: SessionRouting = { channelType: null, platformId: null, threadId: null };
   state = new Map<string, StateValue>();
@@ -194,6 +198,7 @@ class Replica {
         entry.sequence,
       ]),
     );
+    this.meshMachines = (snapshot.meshMachines ?? []).map(parseMeshMachineRecord);
     this.meshPeers = (snapshot.meshPeers ?? []).map(parseMeshPeerRecord);
     this.destinations = snapshot.destinations.map(parseDestinationRecord);
     this.routing = parseSessionRoutingRecord(snapshot.routing);
@@ -616,6 +621,7 @@ export class HttpAgentMailbox implements AgentMailbox {
       setState: (key, value) => this.writeSync('setState', [key, value]),
       deleteState: (key) => this.writeSync('deleteState', [key]),
       getSessionRouting: () => read(() => replica.routing),
+      getMeshMachines: () => read(() => replica.meshMachines),
       getMeshPeers: () => read(() => replica.meshPeers),
       getDestinations: () => read(() => replica.destinations),
       findDestinationByName: (name) => read(() => replica.destinations.find((entry) => entry.name === name)),

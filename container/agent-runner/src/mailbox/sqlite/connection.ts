@@ -229,8 +229,10 @@ CREATE TABLE IF NOT EXISTS mesh_peers (
   machine TEXT,
   project TEXT,
   status TEXT NOT NULL,
-  agentGroupId TEXT
+  agentGroupId TEXT,
+  spawnedBy TEXT
 );
+CREATE TABLE IF NOT EXISTS mesh_machines (name TEXT PRIMARY KEY,status TEXT NOT NULL,projects TEXT NOT NULL);
     CREATE TABLE destinations (
       name            TEXT PRIMARY KEY,
       display_name    TEXT,

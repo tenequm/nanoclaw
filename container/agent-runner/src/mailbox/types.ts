@@ -2,6 +2,7 @@ import type {
   DeliveryRecord,
   DestinationRecord,
   MeshPeerRecord,
+  MeshMachineRecord,
   InboundRecord,
   OutboundRecord,
   OutboundWrite,
@@ -68,6 +69,7 @@ export interface MailboxOperations {
   setState(key: string, value: string): void;
   deleteState(key: string): void;
   getSessionRouting(): SessionRouting;
+  getMeshMachines(): MeshMachineRecord[];
   getMeshPeers(): MeshPeerRecord[];
   getDestinations(): Destination[];
   findDestinationByName(name: string): Destination | undefined;

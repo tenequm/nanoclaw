@@ -7,6 +7,7 @@ import {
   createOutboundRecord,
   parseDestinationRecord,
   parseMeshPeerRecord,
+  parseMeshMachineRecord,
   parseSessionRoutingRecord,
   parseStateRecord,
 } from '../model.generated.js';
@@ -315,6 +316,14 @@ function destination(row: DestinationRow): Destination {
     platformId: row.platform_id,
     agentGroupId: row.agent_group_id,
   });
+}
+
+export function sqliteGetMeshMachines() {
+  return readInbound((db) =>
+    db.query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mesh_machines'").get()
+      ? db.query('SELECT * FROM mesh_machines ORDER BY name').all().map(parseMeshMachineRecord)
+      : [],
+  );
 }
 
 export function sqliteGetMeshPeers() {
