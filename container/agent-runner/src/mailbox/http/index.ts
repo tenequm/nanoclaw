@@ -118,7 +118,8 @@ interface WireSnapshot {
   delivered: Array<{ messageOutId: string; platformMessageId: string | null; status?: string }>;
   latestRoutes: Array<{ channelType: string; platformId: string; threadId: string | null; inReplyTo: string }>;
   replySeqs: Array<{ channelType: string; platformId: string; platformMessageId: string; sequence: number | null }>;
-  meshPeers?: unknown[];
+  meshPeers?: Array<{ address: string }>;
+  meshLaunchers?: Array<{ address: string; spawnedBy: string }>;
   meshMachines?: unknown[];
   destinations: unknown[];
   routing: unknown;
@@ -199,7 +200,10 @@ class Replica {
       ]),
     );
     this.meshMachines = (snapshot.meshMachines ?? []).map(parseMeshMachineRecord);
-    this.meshPeers = (snapshot.meshPeers ?? []).map(parseMeshPeerRecord);
+    const launchers = new Map((snapshot.meshLaunchers ?? []).map((entry) => [entry.address, entry.spawnedBy]));
+    this.meshPeers = (snapshot.meshPeers ?? []).map((peer) =>
+      parseMeshPeerRecord({ ...peer, spawnedBy: launchers.get(peer.address) }),
+    );
     this.destinations = snapshot.destinations.map(parseDestinationRecord);
     this.routing = parseSessionRoutingRecord(snapshot.routing);
     this.state = new Map(

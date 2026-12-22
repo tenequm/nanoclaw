@@ -327,11 +327,14 @@ export function sqliteGetMeshMachines() {
 }
 
 export function sqliteGetMeshPeers() {
-  return readInbound((db) =>
-    db.query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mesh_peers'").get()
-      ? db.query('SELECT * FROM mesh_peers ORDER BY address').all().map(parseMeshPeerRecord)
-      : [],
-  );
+  return readInbound((db) => {
+    const has = db.query("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?");
+    if (!has.get('mesh_peers')) return [];
+    const query = has.get('mesh_launchers')
+      ? 'SELECT p.*, l.spawnedBy FROM mesh_peers p LEFT JOIN mesh_launchers l USING (address) ORDER BY address'
+      : 'SELECT * FROM mesh_peers ORDER BY address';
+    return db.query(query).all().map(parseMeshPeerRecord);
+  });
 }
 
 export function sqliteGetAllDestinations(): Destination[] {

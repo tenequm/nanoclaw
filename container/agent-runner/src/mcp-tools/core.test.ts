@@ -413,7 +413,7 @@ describe('add_reaction - Telegram glyphs', () => {
 
 describe('mesh addresses', () => {
   it('refuses missing mesh addresses locally and lists the current peers', async () => {
-    const peers = getInboundDb().prepare('INSERT INTO mesh_peers VALUES (?, ?, ?, ?, ?, ?, NULL)');
+    const peers = getInboundDb().prepare('INSERT INTO mesh_peers VALUES (?, ?, ?, ?, ?, ?)');
     peers.run('tester', 'agent', null, null, 'idle', 'ag-test');
     peers.run('review@repo:mac', 'session', 'mac', 'repo', 'offline', null);
     seedChannelDestination('gone@repo:mac', 'cli', 'alias');
@@ -440,7 +440,7 @@ describe('mesh addresses', () => {
 
   it('lists public directory fields and routes agent, short and qualified addresses', async () => {
     const { listPeers } = await import('./core.js');
-    const insert = getInboundDb().prepare('INSERT INTO mesh_peers VALUES (?, ?, ?, ?, ?, ?, NULL)');
+    const insert = getInboundDb().prepare('INSERT INTO mesh_peers VALUES (?, ?, ?, ?, ?, ?)');
     insert.run('tester', 'agent', null, null, 'idle', 'ag-test');
     insert.run('review@repo:mac', 'session', 'mac', 'repo', 'offline', null);
     const list = await listPeers.handler({});
@@ -466,7 +466,7 @@ describe('mesh addresses', () => {
 
 it('sends a file description to a remote session without staging the attachment', async () => {
   getInboundDb()
-    .prepare('INSERT INTO mesh_peers VALUES (?, ?, ?, ?, ?, ?, NULL)')
+    .prepare('INSERT INTO mesh_peers VALUES (?, ?, ?, ?, ?, ?)')
     .run('review@repo:mac', 'session', 'mac', 'repo', 'idle', null);
   const file = path.join(agentDir, 'diagram.png');
   const missing = await sendFile.handler({ to: 'review@repo', path: file });
@@ -499,7 +499,8 @@ it('asks a peer by text without waiting or posting in the bound human chat', asy
 it('includes launchers and only lists projects on request', async () => {
   const { listPeers } = await import('./core.js');
   const db = getInboundDb();
-  db.prepare("INSERT INTO mesh_peers VALUES ('review@repo:node','session','node','repo','idle',NULL,'lead')").run();
+  db.prepare("INSERT INTO mesh_peers VALUES ('review@repo:node','session','node','repo','idle',NULL)").run();
+  db.prepare("INSERT INTO mesh_launchers VALUES ('review@repo:node','lead')").run();
   db.prepare("INSERT INTO mesh_machines VALUES ('node','online',?)").run(JSON.stringify(['repo']));
   const list = async (args: Record<string, unknown>) => JSON.parse(String((await listPeers.handler(args)).content[0].text));
   expect((await list({})).machines).toEqual([{ name: 'node', status: 'online' }]);

@@ -80,7 +80,7 @@ function resolveSeqTarget(
 export const listPeers: McpToolDefinition = {
   tool: {
     name: 'list_peers',
-    description: 'List mesh peers you can message, with their address, kind, machine, project and status.',
+    description: 'List mesh peers you can message, with their address, kind, machine, project and status, and the machines that can launch agents.',
     inputSchema: {
       type: 'object',
       properties: { projects: { type: 'boolean', description: 'Include the projects offered by each machine.' } },

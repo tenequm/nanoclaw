@@ -76,6 +76,8 @@ export interface RunnerSnapshot {
   /** findSeqByPlatformMessageId answered for every pending row's `replyTo.id`, so the formatter is exact. */
   replySeqs: Array<{ channelType: string; platformId: string; platformMessageId: string; sequence: number | null }>;
   meshPeers: MeshPeerRecord[];
+  /** Beside meshPeers, not in it: an older runner poisons its mailbox on an unknown peer field. */
+  meshLaunchers: Array<{ address: string; spawnedBy: string }>;
   meshMachines: MeshMachineRecord[];
   destinations: DestinationRecord[];
   routing: SessionRoutingRecord;
@@ -322,6 +324,9 @@ function snapshot(session: RunnerSession, cursor: SnapshotCursor | null): Runner
     })),
     latestRoutes,
     replySeqs,
+    meshLaunchers: tableExists(inbound, 'mesh_launchers')
+      ? (inbound.prepare('SELECT address, spawnedBy FROM mesh_launchers').all() as RunnerSnapshot['meshLaunchers'])
+      : [],
     meshMachines: tableExists(inbound, 'mesh_machines')
       ? inbound
           .prepare('SELECT * FROM mesh_machines ORDER BY name')
