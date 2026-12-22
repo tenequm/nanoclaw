@@ -1256,6 +1256,23 @@ describe('no-answer nudge', () => {
     expect(deliveredTexts()).toEqual(['sent via tool']);
   });
 
+  it.each([
+    ['answer_call', 0],
+    ['place_call', 1],
+  ])('%s then an empty result gets %i nudge(s)', async (action, expected) => {
+    seedDest();
+    async function* events(): AsyncGenerator<ProviderEvent> {
+      yield { type: 'init', continuation: 's1' };
+      writeMessageOut({ id: 'call-1', kind: 'system', content: JSON.stringify({ action, callId: 'c1' }) });
+      yield { type: 'result', text: '' };
+    }
+    const { query, pushes } = makeStubQuery(events());
+
+    await processQuery(query, CHAT_ROUTING, ['m1'], 'claude', undefined, 'prompt', undefined, true);
+
+    expect(noAnswerNudges(pushes)).toHaveLength(expected);
+  });
+
   it.each(PROVIDER_MODES)('a card then an empty result gets no nudge (%s)', async (provider, midTurn) => {
     seedDest();
     async function* events(): AsyncGenerator<ProviderEvent> {

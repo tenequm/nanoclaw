@@ -1199,17 +1199,20 @@ function chatRowsInWindow(afterSeq: number, uptoSeq = Infinity): MessageOutRow[]
 /**
  * Did this turn send a reply? Chat rows (text, files, reactions) and chat-sdk
  * rows (cards, questions) count, except a send to another agent (see
- * answersBatch). A lookup error counts as no reply, so it fails toward the
- * nudge.
+ * answersBatch). So does answer_call, whose row is a system action: it answers
+ * the phone question that woke the turn. A lookup error counts as no reply, so
+ * it fails toward the nudge.
  */
 function repliedInWindow(afterSeq: number, routing: RoutingContext): boolean {
   try {
     return getUndeliveredMessages().some(
       (message) =>
         (message.seq ?? 0) > afterSeq &&
-        (message.kind === 'chat' || message.kind === 'chat-sdk') &&
-        (message.channel_type !== 'agent' ||
-          (routing.channelType === 'agent' && message.platform_id === routing.platformId)),
+        (message.kind === 'system'
+          ? JSON.parse(message.content).action === 'answer_call'
+          : (message.kind === 'chat' || message.kind === 'chat-sdk') &&
+            (message.channel_type !== 'agent' ||
+              (routing.channelType === 'agent' && message.platform_id === routing.platformId))),
     );
   } catch (err) {
     log(`Outbound lookup failed: ${err instanceof Error ? err.message : String(err)}`);
