@@ -197,12 +197,13 @@ export function wrapSqliteInbound(db: Database.Database, nextSequence = () => ne
           insert.run(entry);
           if (spawnedBy) launcher.run(entry.address, spawnedBy);
         }
+        db.prepare('DELETE FROM mesh_machine_clients').run();
         db.prepare('DELETE FROM mesh_machines').run();
         const offer = db.prepare('INSERT INTO mesh_machines (name, status, projects) VALUES (?, ?, ?)');
         const clients = db.prepare('INSERT INTO mesh_machine_clients (name, clients) VALUES (?, ?)');
         for (const machine of machines) {
           offer.run(machine.name, machine.status, JSON.stringify(machine.projects));
-          clients.run(machine.name, JSON.stringify(machine.clients ?? ['claude']));
+          if (machine.clients) clients.run(machine.name, JSON.stringify(machine.clients));
         }
       })();
     },

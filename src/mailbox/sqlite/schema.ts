@@ -10,6 +10,7 @@ export const MESH_SCHEMA = `CREATE TABLE IF NOT EXISTS mesh_peers (
 -- A runner that outlives a host upgrade refuses unknown mesh_peers columns, so launch data has its own tables.
 CREATE TABLE IF NOT EXISTS mesh_launchers (address TEXT PRIMARY KEY, spawnedBy TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS mesh_machines (name TEXT PRIMARY KEY, status TEXT NOT NULL, projects TEXT NOT NULL);
+-- The cascade clears client rows when a rolled-back host rewrites mesh_machines, so a runner stops offering Codex.
 CREATE TABLE IF NOT EXISTS mesh_machine_clients (
   name TEXT PRIMARY KEY REFERENCES mesh_machines(name) ON DELETE CASCADE,
   clients TEXT NOT NULL

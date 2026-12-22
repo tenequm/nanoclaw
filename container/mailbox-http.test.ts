@@ -211,6 +211,16 @@ describe('HTTP mailbox transport, host and runner together', () => {
     const updated = [{ ...machine, clients: ['claude'] }];
     await host.session(KEY, (mailbox) => mailbox.replaceMeshPeers([peer], updated));
     await runner.run(() => expect(runner.operations.getMeshMachines()).toEqual(updated));
+    // An operator's connection without foreign keys can leave a client row behind.
+    const stray = new Database(sessionMailboxPath(KEY, 'inbound'));
+    try {
+      stray.pragma('foreign_keys = OFF');
+      stray.exec('DELETE FROM mesh_machines');
+    } finally {
+      stray.close();
+    }
+    await host.session(KEY, (mailbox) => mailbox.replaceMeshPeers([peer], updated));
+    await runner.run(() => expect(runner.operations.getMeshMachines()).toEqual(updated));
     await host.session(KEY, (mailbox) => mailbox.replaceMeshPeers([]));
     await runner.run(() => expect(runner.operations.getMeshPeers()).toEqual([]));
     expect(runner.operations.getMeshMachines()).toEqual([]);
