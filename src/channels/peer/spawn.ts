@@ -59,7 +59,9 @@ interface Operation {
 }
 
 function identity(input: Launch | Close) {
-  return 'brief' in input ? [input.machine, input.project, input.name, input.model, input.brief] : [input.address];
+  return 'brief' in input
+    ? [input.machine, input.project, input.name, input.model, input.brief, input.client ?? 'claude']
+    : [input.address];
 }
 
 async function storeOperation(
@@ -105,9 +107,14 @@ async function closeAgent(asker: Asker, target: RemoteSession, input: Close) {
   return result;
 }
 
-async function checkTarget(name: string) {
-  const machine = await getDb().get<{ id: string; last_seen_at: number | null; spawn_projects: string | null }>(
-    'SELECT id,last_seen_at,spawn_projects FROM peer_machines WHERE name=? AND revoked_at IS NULL',
+async function checkTarget(name: string, client?: string) {
+  const machine = await getDb().get<{
+    id: string;
+    last_seen_at: number | null;
+    spawn_projects: string | null;
+    spawn_clients: string;
+  }>(
+    'SELECT id,last_seen_at,spawn_projects,spawn_clients FROM peer_machines WHERE name=? AND revoked_at IS NULL',
     name,
   );
   if (!machine)
@@ -117,6 +124,10 @@ async function checkTarget(name: string) {
       'Unknown machine. Available machines: ' + (await machineOffers()).map((m) => m.name).join(', ') + '.',
     );
   if (machine.spawn_projects === null) fail(409, 'spawn_unsupported', name + ' does not launch agents.');
+  if (client !== undefined && !JSON.parse(machine.spawn_clients).includes(client)) {
+    const label = client === 'codex' ? 'Codex' : client === 'claude' ? 'Claude Code' : client;
+    fail(409, 'spawn_unsupported', name + ' does not launch ' + label + ' agents.');
+  }
   if (!isOnline(machine.last_seen_at)) fail(409, 'machine_offline', name + ' is offline.');
   return machine.id;
 }
@@ -161,12 +172,20 @@ export async function requestOperation(input: Launch | Close, caller: Caller) {
         };
         if ('brief' in input) {
           checkedText(input.brief);
-          const target = await checkTarget(input.machine);
+          const { project, name, model, client = 'claude' } = input;
+          const target = await checkTarget(input.machine, client);
           if (target === scope) fail(400, 'bad_request', 'Launch on this machine locally.');
           const launcher = await mintEndpoint(source, target);
           const { timing, result } = await storeOperation(asker, target, input, { launcher });
-          const { project, name, model } = input;
-          await appendEvent(target, { kind: 'spawn', launcher, project, name, model, ...timing });
+          await appendEvent(target, {
+            kind: 'spawn',
+            launcher,
+            project,
+            name,
+            model,
+            ...(client === 'claude' ? {} : { client }),
+            ...timing,
+          });
           return result;
         }
         if (!input.address.includes('@') && (await db.get('SELECT 1 FROM mesh_members WHERE address=?', input.address)))

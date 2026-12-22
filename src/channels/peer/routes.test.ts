@@ -525,7 +525,7 @@ it('charges refused machine sends and refuses to end an unregistered key', async
 
 it('keeps the live owner and stream on a refused hello, and restores a lapsed owner only by hello', async () => {
   const a = await machine('epochs');
-  const features = ['agents', 'sessions', 'hop-limit', 'spawn'];
+  const features = ['agents', 'sessions', 'hop-limit', 'spawn', 'spawn-clients'];
   expect(await (await fetch(base + '/peer/hello')).json()).toMatchObject({ features });
   expect(await (await a.call('POST', '/peer/hello', hello)).json()).toMatchObject({ features });
   const stream = await a.replay();
@@ -835,6 +835,64 @@ it('publishes offers independently of filters, refreshes them and refuses unavai
   expect((await asker.call('POST', '/peer/spawns', request)).status).toBe(429);
 });
 
+it('uses the offered client, keeps it in replay identity and completes the Codex launch', async () => {
+  const { host, asker, offer, spawn, request, events, report, register } = await fleet();
+  const clients = ['claude', 'codex'];
+  await host.call('POST', '/peer/hello', { ...offer, spawn: { ...offer.spawn, clients } });
+  expect(await (await asker.call('GET', '/peer/peers')).json()).toMatchObject({
+    machines: [{ name: 'worker', clients }],
+  });
+  const codex = { client: 'codex' };
+  expect(await spawn(codex)).toMatchObject({ result: { state: 'pending' } });
+  expect(await spawn()).toMatchObject({ error: 'id_conflict' });
+  expect(await spawn({ client: 'claude' })).toMatchObject({ error: 'id_conflict' });
+  expect((await events()).filter((e) => e.kind === 'spawn')).toMatchObject([{ id: request.id, ...codex }]);
+  expect(await report(request.id)).toMatchObject({ applied: true });
+  const agent = await register();
+  expect(await spawn(codex)).toMatchObject({ result: { state: 'started', address: agent.address } });
+});
+
+it('does not replay a pending Codex launch to a daemon rolled back to A6', async () => {
+  const { host, offer, spawn, events } = await fleet();
+  await host.call('POST', '/peer/hello', { ...offer, spawn: { ...offer.spawn, clients: ['claude', 'codex'] } });
+  expect(await spawn({ client: 'codex' })).toMatchObject({ result: { state: 'pending' } });
+  await host.call('POST', '/peer/hello', offer);
+  expect((await events()).filter((e) => e.kind === 'spawn')).toEqual([]);
+});
+
+it('refuses unoffered clients on A6 and updated machines, replacing clients only with the offer', async () => {
+  const { host, asker, offer, request, spawn, events } = await fleet();
+  const directory = async () => (await asker.call('GET', '/peer/peers')).json();
+  const heartbeat = async (update = {}) => {
+    const response = await host.call('POST', '/peer/heartbeat', { epoch: 1, cursor: 0, sessions: [], ...update });
+    expect(response.status).toBe(200);
+  };
+  const unsupported = async () => {
+    const response = await asker.call('POST', '/peer/spawns', { ...request, client: 'codex' });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      error: 'spawn_unsupported',
+      message: 'worker does not launch Codex agents.',
+    });
+    expect(await eventHead()).toBe(0);
+  };
+  await unsupported();
+  expect(await directory()).toMatchObject({ machines: [{ clients: ['claude'] }] });
+  await heartbeat({ spawn: { projects: ['sample'], clients: ['claude', 'codex'] } });
+  await heartbeat();
+  expect(await directory()).toMatchObject({ machines: [{ clients: ['claude', 'codex'] }] });
+  await heartbeat({ spawn: { projects: ['sample'], clients: ['claude'] } });
+  await unsupported();
+  await heartbeat({ spawn: { projects: [], clients: [] } });
+  expect(await spawn()).toMatchObject({ error: 'spawn_unsupported' });
+  await host.call('POST', '/peer/hello', offer);
+  expect(await spawn({ client: 'claude' })).toMatchObject({ result: { state: 'pending' } });
+  expect(await spawn()).toMatchObject({ result: { state: 'pending' } });
+  const launches = (await events()).filter((e) => e.kind === 'spawn');
+  expect(launches).toHaveLength(1);
+  expect(launches[0]).not.toHaveProperty('client');
+});
+
 it('retries lost POST and register answers with one charge, one endpoint and one brief, only on the chosen machine', async () => {
   const { spawn, request, report, events, register, asker, host, by, stop } = await fleet();
   const { id } = request;
@@ -847,6 +905,7 @@ it('retries lost POST and register answers with one charge, one endpoint and one
   const initial = await events();
   expect(initial.map((e) => e.kind)).toEqual(['spawn', 'status', 'synchronized']);
   const launch = initial.find((e) => e.kind === 'spawn')!;
+  expect(launch).not.toHaveProperty('client');
   expect(launch.expiresAt - launch.createdAt).toBe(40000);
   expect(launch.launcher.name).toBe(by);
   expect(await report(id, 'starting', asker)).toEqual({ applied: false, state: null, id });

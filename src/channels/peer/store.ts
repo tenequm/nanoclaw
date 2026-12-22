@@ -136,6 +136,14 @@ registerMigration({
   },
 });
 
+registerMigration({
+  version: 7,
+  name: 'module:peer:spawn-clients',
+  async up(db) {
+    await db.exec(`ALTER TABLE peer_machines ADD COLUMN spawn_clients TEXT NOT NULL DEFAULT '["claude"]'`);
+  },
+});
+
 export class PeerError extends Error {
   constructor(
     readonly status: number,
@@ -543,13 +551,14 @@ export function isOnline(lastSeenAt: number | null) {
   return lastSeenAt !== null && lastSeenAt > Date.now() - limits.offlineAfterMs;
 }
 export async function machineOffers() {
-  const rows = await getDb().all<{ name: string; last_seen_at: number; spawn_projects: string }>(
-    'SELECT name,last_seen_at,spawn_projects FROM peer_machines WHERE revoked_at IS NULL AND spawn_projects IS NOT NULL ORDER BY name',
+  const rows = await getDb().all<{ name: string; last_seen_at: number; spawn_projects: string; spawn_clients: string }>(
+    'SELECT name,last_seen_at,spawn_projects,spawn_clients FROM peer_machines WHERE revoked_at IS NULL AND spawn_projects IS NOT NULL ORDER BY name',
   );
   return rows.map((row) => ({
     name: row.name,
     status: isOnline(row.last_seen_at) ? ('online' as const) : ('offline' as const),
     projects: JSON.parse(row.spawn_projects) as string[],
+    clients: JSON.parse(row.spawn_clients) as string[],
   }));
 }
 export function checkedText(text: string) {

@@ -60,7 +60,7 @@ function helloInfo() {
   return {
     protocol: PEER_PROTOCOL,
     minProtocol: PEER_PROTOCOL,
-    features: ['agents', 'sessions', 'hop-limit', 'spawn'],
+    features: ['agents', 'sessions', 'hop-limit', 'spawn', 'spawn-clients'],
     serverTime: Date.now(),
   };
 }
@@ -78,13 +78,15 @@ async function hello(machineId: string, body: HelloRequest) {
     if (live && !reconnect && !body.takeover)
       fail(409, 'machine_in_use', 'Machine already has an active daemon.', { epoch: machine.epoch });
     const epoch = reconnect ? machine.epoch : machine.epoch + 1;
+    const offersSpawn = body.capabilities.includes('spawn');
     await db.run(
-      'UPDATE peer_machines SET epoch=?,instance=?,epoch_seen_at=?,last_seen_at=?,spawn_projects=? WHERE id=?',
+      'UPDATE peer_machines SET epoch=?,instance=?,epoch_seen_at=?,last_seen_at=?,spawn_projects=?,spawn_clients=? WHERE id=?',
       epoch,
       body.instance,
       now,
       now,
-      body.capabilities.includes('spawn') ? JSON.stringify(body.spawn?.projects ?? []) : null,
+      offersSpawn ? JSON.stringify(body.spawn?.projects ?? []) : null,
+      JSON.stringify(offersSpawn ? (body.spawn?.clients ?? ['claude']) : []),
       machine.id,
     );
     const logId = await db.get<{ id: string }>('SELECT id FROM peer_log');
@@ -300,6 +302,7 @@ const launchArgs = z.object({
   project: z.string().min(1).max(100),
   name: z.string().min(1).max(40),
   brief: z.string().min(1),
+  client: z.enum(['claude', 'codex']).optional(),
   model: z.string().regex(new RegExp(requests.components.schemas.SpawnRequest.properties.model.pattern)).optional(),
 });
 const closeArgs = z.object({ address: z.string().min(1).max(100) });

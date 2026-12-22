@@ -625,14 +625,16 @@ it('launches from the requesting Telegram chat, handles retries, returns answers
     expect(JSON.parse(result(stale).content).text).toContain('nothing was started');
     expect(await db.get("SELECT 1 FROM peer_events WHERE kind='spawn'")).toBeUndefined();
     vi.mocked(requestWake).mockClear();
-    const id = await submit(launch);
-    await getDeliveryAction('spawn_agent')!(launch, session, { id });
+    await db.run('UPDATE peer_machines SET spawn_clients=? WHERE id=?', JSON.stringify(['claude', 'codex']), remote.id);
+    const codex = { ...launch, client: 'codex' };
+    const id = await submit(codex);
+    await getDeliveryAction('spawn_agent')!(codex, session, { id });
     const events = async (kind: string) =>
       (await db.all<{ payload: string }>('SELECT payload FROM peer_events WHERE kind=?', kind)).map((row) =>
         JSON.parse(row.payload),
       );
     const launches = await events('spawn');
-    expect(launches).toMatchObject([{ id, launcher: { name: 'lead-telegram', peer: 'lead' } }]);
+    expect(launches).toMatchObject([{ id, client: 'codex', launcher: { name: 'lead-telegram', peer: 'lead' } }]);
     const launcher = launches[0].launcher;
     expect(await events('endpoint')).toEqual([]);
     await report(id, 'starting');

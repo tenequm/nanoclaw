@@ -115,8 +115,9 @@ export async function heartbeat(machineId: string, body: HeartbeatRequest) {
     await db.run('UPDATE peer_machines SET last_seen_at=? WHERE id=?', now, machineId);
     if (body.spawn)
       await db.run(
-        'UPDATE peer_machines SET spawn_projects=? WHERE id=? AND spawn_projects IS NOT NULL',
+        'UPDATE peer_machines SET spawn_projects=?,spawn_clients=? WHERE id=? AND spawn_projects IS NOT NULL',
         JSON.stringify(body.spawn.projects),
+        JSON.stringify(body.spawn.clients ?? ['claude']),
         machineId,
       );
     const live = await db.all<{ key: string; status: string }>(
