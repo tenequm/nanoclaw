@@ -328,11 +328,15 @@ export class ClaudeProvider implements AgentProvider {
         // Claude Code refuses the rewind if it would drop anything but the refused turn.
         resumeDropsTurn = plan.dropsTurn;
         // Counted before the query starts and saved, so a rewind that never
-        // reaches init, however it fails, is given up after a few tries.
-        applied.rewindAttempts = (applied.rewindAttempts ?? 0) + 1;
-        // Also in memory when it came from disk: the save is best effort.
-        this.pendingRefusal ??= applied;
-        saveRefusalRecovery(configDirectory, applied);
+        // reaches init, however it fails, is given up after a few tries. A
+        // pre-warmed query reaches init only at its first push: a call nobody
+        // spoke in is no failed try.
+        if (input.prompt) {
+          applied.rewindAttempts = (applied.rewindAttempts ?? 0) + 1;
+          // Also in memory when it came from disk: the save is best effort.
+          this.pendingRefusal ??= applied;
+          saveRefusalRecovery(configDirectory, applied);
+        }
         log(`Safeguard refusal recovery: resuming ${resume} at ${resumeSessionAt}, before the refused turn`);
       } else {
         log(`Safeguard refusal recovery: starting a fresh session (${plan.reason})`);

@@ -314,6 +314,25 @@ const refusedAgain = [
   { type: 'result', subtype: 'success', is_error: true, result: FLAGGED, errors: [] },
 ];
 
+it('does not count a pre-warmed query that never got a push as a failed rewind', async () => {
+  writeTranscript([
+    { uuid: KEPT_ENTRY, parentUuid: null },
+    { uuid: REFUSED_USER, parentUuid: KEPT_ENTRY },
+  ]);
+  scripts.push(refusedTurn());
+  await drain(newProvider());
+
+  // Calls nobody spoke in: each container is gone before the CLI reports init.
+  for (let i = 0; i < 3; i++) {
+    scripts.push([]);
+    const query = newProvider().query({ prompt: '', cwd: tmp, continuation: SESSION });
+    for await (const _ of query.events) void _;
+  }
+  await drain(newProvider(), SESSION);
+
+  expect(calls.slice(1).map((call) => call.resumeSessionAt)).toEqual([KEPT_ENTRY, KEPT_ENTRY, KEPT_ENTRY, KEPT_ENTRY]);
+});
+
 it('starts fresh when the turn right after a rewind is refused too', async () => {
   writeTranscript([
     { uuid: KEPT_ENTRY, parentUuid: null },
