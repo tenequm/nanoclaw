@@ -211,5 +211,6 @@ export type ProviderEvent =
    * Liveness signal. Providers MUST yield this on every underlying SDK
    * event (tool call, thinking, partial message, anything) so the
    * poll-loop's idle timer stays honest during long tool runs.
+   * `compaction` holds the token counts of a compaction someone asked for.
    */
-  | { type: 'activity' };
+  | { type: 'activity'; compaction?: { before?: number; after?: number } };

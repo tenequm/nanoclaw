@@ -251,7 +251,7 @@ SDK message (so the idle timer stays honest) and maps recognized messages to `Pr
 - `result` → `{ type: 'result', text, isError }` — `text` is `result.result`, or the joined `result.errors[]` on error subtypes (billing/quota), so the notice still reaches the user
 - `system`/`api_retry` → `{ type: 'error', retryable: true }`
 - `system`/`rate_limit_event` → `{ type: 'error', retryable: false, classification: 'quota' }`
-- `system`/`compact_boundary` → `{ type: 'result', text: 'Context compacted…' }`
+- `system`/`compact_boundary` → `{ type: 'activity' }`, with the token counts in `compaction` unless the compaction was automatic
 - `system`/`task_notification` → `{ type: 'progress', message }`
 - when the `aborted` flag is set → the generator returns immediately
 

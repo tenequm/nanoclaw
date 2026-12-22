@@ -643,7 +643,9 @@ export class ClaudeProvider implements AgentProvider {
             yield { type: 'error', message: blocked.message, retryable: false, classification: blocked.classification };
           }
         } else if (message.type === 'system' && (message as { subtype?: string }).subtype === 'compact_boundary') {
-          const meta = (message as { compact_metadata?: { pre_tokens?: number } }).compact_metadata;
+          const meta = (
+            message as { compact_metadata?: { trigger?: string; pre_tokens?: number; post_tokens?: number } }
+          ).compact_metadata;
           const detail = meta?.pre_tokens ? ` (${meta.pre_tokens.toLocaleString()} tokens compacted)` : '';
           // Not a `result`: the poll loop treats result text as the agent's turn
           // output — a synthetic "Context compacted." result has no <message>
@@ -651,7 +653,9 @@ export class ClaudeProvider implements AgentProvider {
           // re-send" nudge and the agent duplicates its previous message.
           // Compaction is bookkeeping: log it, count it as activity only.
           log(`Context compacted${detail}.`);
-          yield { type: 'activity' };
+          yield meta?.trigger === 'auto'
+            ? { type: 'activity' }
+            : { type: 'activity', compaction: { before: meta?.pre_tokens, after: meta?.post_tokens } };
         } else if (message.type === 'system' && (message as { subtype?: string }).subtype === 'task_notification') {
           const tn = message as { summary?: string };
           yield { type: 'progress', message: tn.summary || 'Task notification' };

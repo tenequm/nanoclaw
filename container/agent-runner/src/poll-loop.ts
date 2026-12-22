@@ -33,6 +33,7 @@ import {
   type RoutingContext,
 } from './formatter.js';
 import { stripHarnessTagArtifacts } from './harness-tag-strip.js';
+import { slashCommandName } from './slash-command.generated.js';
 import { isUploadTraceCommand, uploadTrace } from './upload-trace.js';
 import type { AgentProvider, AgentQuery, ProviderEvent, ProviderExchange } from './providers/types.js';
 import type { ProviderRuntimeContract } from './provider-contracts/registry.js';
@@ -137,7 +138,7 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
   while (true) {
     if (config.signal?.aborted) return;
     // Skip system messages — they're responses for MCP tools (e.g., ask_user_question)
-    const messages = getPendingMessages(isFirstPoll).filter((m) => m.kind !== 'system');
+    const messages: MessageInRow[] = getPendingMessages(isFirstPoll).filter((m) => m.kind !== 'system');
     isFirstPoll = false;
     pollCount++;
 
@@ -180,9 +181,25 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
     const isUploadTrace = (m: MessageInRow) =>
       (m.kind === 'chat' || m.kind === 'chat-sdk') && !isSessionEcho(m) && isUploadTraceCommand(m);
     const isCommand = (m: MessageInRow) => isClear(m) || isUploadTrace(m);
+    // A native command only dispatches as the first input of a fresh query, so
+    // admin commands run one at a time, in order, before anything else waiting.
+    const command =
+      nativeSlashCommands &&
+      messages.find(
+        (m) =>
+          m.trigger === 1 &&
+          (m.kind === 'chat' || m.kind === 'chat-sdk') &&
+          categorizeMessage(m, config.providerName).category === 'admin',
+      );
+    // Only a first poll sees on_wake rows: repeat it while one waits behind the command.
+    if (command) isFirstPoll = messages.some((m) => m !== command && m.on_wake);
     // Context rows beside a command never wake a turn on their own (the
     // accumulate gate above): they stay pending for the next message.
-    const batch = messages.some((m) => m.trigger === 1 && !isCommand(m)) ? messages : messages.filter(isCommand);
+    const batch = command
+      ? [command]
+      : messages.some((m) => m.trigger === 1 && !isCommand(m))
+        ? messages
+        : messages.filter(isCommand);
     const ids = batch.map((m) => m.id);
     markProcessing(ids);
 
@@ -196,29 +213,13 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
         log('Clearing session (resetting continuation)');
         continuation = undefined;
         clearContinuation(config.providerName);
-        const route = extractRouting([msg]);
-        await writeMessageOut({
-          id: generateId(),
-          kind: 'chat',
-          platform_id: route.platformId,
-          channel_type: route.channelType,
-          thread_id: route.threadId,
-          content: JSON.stringify({ text: 'Session cleared.' }),
-        });
+        await replyToCommand(extractRouting([msg]), 'Session cleared.');
         commandIds.push(msg.id);
         continue;
       }
       if (isUploadTrace(msg)) {
         log('Uploading session trace to Hugging Face');
-        const route = extractRouting([msg]);
-        await writeMessageOut({
-          id: generateId(),
-          kind: 'chat',
-          platform_id: route.platformId,
-          channel_type: route.channelType,
-          thread_id: route.threadId,
-          content: JSON.stringify({ text: uploadTrace(config.providerName) }),
-        });
+        await replyToCommand(extractRouting([msg]), uploadTrace(config.providerName));
         commandIds.push(msg.id);
         continue;
       }
@@ -261,13 +262,8 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
     // Routed from the messages the turn answers: a command or a task its
     // script skipped never sets the thread.
     const routing = extractRouting(keep);
-    // The provider only dispatches a command that opens the prompt. A real
-    // message beside it still expects an answer.
-    const isNativeAdmin = (m: MessageInRow): boolean =>
-      nativeSlashCommands &&
-      (m.kind === 'chat' || m.kind === 'chat-sdk') &&
-      categorizeMessage(m, config.providerName).category === 'admin';
-    routing.nativeCommandWake = isNativeAdmin(keep[0]) && keep.every((m) => m.trigger === 0 || isNativeAdmin(m));
+    // /clear and /upload-trace never get here, so this one is the provider's.
+    routing.nativeCommandWake = !!command;
 
     // Format messages: passthrough commands get raw text (only if the
     // provider natively handles slash commands), others get XML.
@@ -309,7 +305,8 @@ function formatMessagesWithCommands(
   for (const msg of messages) {
     if (nativeSlashCommands && (msg.kind === 'chat' || msg.kind === 'chat-sdk')) {
       const cmdInfo = categorizeMessage(msg, providerName);
-      if (cmdInfo.category === 'passthrough' || cmdInfo.category === 'admin') {
+      // An admin command nobody addressed to this agent (/compact@otherbot) is only context.
+      if (cmdInfo.category === 'passthrough' || (cmdInfo.category === 'admin' && msg.trigger === 1)) {
         // Flush normal batch first
         if (normalBatch.length > 0) {
           parts.push(formatMessages(normalBatch));
@@ -328,6 +325,17 @@ function formatMessagesWithCommands(
   }
 
   return parts.join('\n\n');
+}
+
+async function replyToCommand(route: RoutingContext, text: string): Promise<void> {
+  await writeMessageOut({
+    id: generateId(),
+    kind: 'chat',
+    platform_id: route.platformId,
+    channel_type: route.channelType,
+    thread_id: route.threadId,
+    content: JSON.stringify({ text }),
+  });
 }
 
 interface QueryResult {
@@ -356,6 +364,8 @@ export async function processQuery(
 ): Promise<QueryResult> {
   // adoptTurn mutates routing in place; keep the caller's batch route intact.
   routing = { ...routing };
+  const compact = routing.nativeCommandWake && slashCommandName(initialPrompt) === '/compact';
+  let compactReply: string | undefined;
   let queryContinuation: string | undefined;
   let done = false;
   let unwrappedNudged = false;
@@ -486,7 +496,8 @@ export async function processQuery(
   let endedForCommand = false;
   let mailboxFailureStreak = 0;
   const pollHandle = setInterval(() => {
-    if (done || pollInFlight || endedForCommand) return;
+    // A second command would abort the first, and a pushed wake could be folded into its result.
+    if (done || pollInFlight || endedForCommand || routing.nativeCommandWake) return;
     pollInFlight = true;
 
     void (async () => {
@@ -503,7 +514,10 @@ export async function processQuery(
         // not end: end() lets an in-flight turn run to completion, which
         // can block the command (e.g. /clear during a long task) for as
         // long as the turn takes.
-        if (pending.some((m) => isRunnerCommand(m, providerName))) {
+        const commands = pending.filter((m) => isRunnerCommand(m, providerName));
+        // /compact alone can wait: an abort would drop the answer in flight.
+        if (commands.length > 0) {
+          if (answering && commands.every((m) => categorizeMessage(m, providerName).command === '/compact')) return;
           log('Pending slash command — aborting active stream so outer loop can process');
           endedForCommand = true;
           query.abort();
@@ -620,6 +634,25 @@ export async function processQuery(
         // effectively orphaned and the next message started a blank
         // Claude session with no prior context.
         setContinuation(providerName, event.continuation);
+      } else if (compact) {
+        // The runner replies itself (below), so skip block delivery and both nudges.
+        if (event.type === 'activity' && event.compaction) {
+          const { before, after } = event.compaction;
+          const post = after == null ? '' : `, ${after.toLocaleString('en-US')} after`;
+          compactReply =
+            before == null ? 'Compacted.' : `Compacted: ${before.toLocaleString('en-US')} tokens before${post}.`;
+        } else if (event.type === 'result') {
+          // As for any turn, an error's raw text stays out of the chat.
+          const text = event.isError ? (event.error ?? GENERIC_FAILURE_NOTICE) : event.text;
+          compactReply ??= text?.trim() || undefined;
+          notifyExchangeComplete(onExchangeComplete, {
+            prompt: initialPrompt,
+            result: compactReply ?? '',
+            continuation: queryContinuation ?? initialContinuation,
+            status: event.isError ? 'error' : 'completed',
+          });
+          query.end();
+        }
       } else if (event.type === 'text') {
         // Assistant text emitted mid-turn (e.g. between tool calls). The
         // final result only carries the LAST assistant text, so complete
@@ -814,6 +847,8 @@ export async function processQuery(
         if (next) adoptTurn(next);
         else {
           answering = false;
+          // Nothing polls for follow-ups during a native command's query.
+          if (routing.nativeCommandWake) query.end();
           enterIdle();
         }
       }
@@ -830,7 +865,7 @@ export async function processQuery(
       continuation: queryContinuation ?? initialContinuation,
       status: 'error',
     });
-    if (!cancelled) {
+    if (!cancelled && !compact) {
       // Completed turns are no longer answering or queued. Preserve partial
       // output from unfinished turns and report that the run did not finish.
       // Retrying the same route or several queued turns in one thread needs
@@ -861,6 +896,7 @@ export async function processQuery(
     // dead container leaves it 'processing' for the host to retry.
     if (turnMessageIds.length > 0) markCompleted(turnMessageIds);
     enterIdle();
+    if (compact) await replyToCommand(routing, compactReply ?? 'Compaction was not confirmed.');
   }
 
   return { continuation: queryContinuation };

@@ -18,6 +18,21 @@ binding handles them at the adapter.
 | `/pair revoke <device>` | Any user, direct chat only | Revokes your own device by short id, full id or exact name. Duplicate names require an id. This is the lost-phone path; host operators can still use `ncl devices revoke`. |
 | `/meet <link> [jev\|send\|pause]`, `/meet leave` | Core owner or admin over the chat's one agent | The agent joins a Google Meet as a voice participant through a Recall.ai bot, on the sender's own line, and this chat becomes where its calls talk. With `JEV_API_KEY` set it runs the meet-jev loop by default (`jev` says so too) on each participant's own audio, transcribed on the host, and answers when addressed or invited ([Voice calls and meetings](jev-gate.md#voice-calls-and-meetings-voice-meet-link)); `send`, the default without the key, wakes on the wake phrase and ends a turn on the send word, and `pause` makes a pause end it too. `leave` sends the bot away. See the [voice mode skill](../.claude/skills/add-voice-mode/SKILL.md). |
 
+## Pass-through admin commands
+
+After the host checks admin access, the runner handles `/clear` by starting a
+fresh session. Claude runs native admin commands such as `/compact`, `/context`
+and `/cost` one per query, in order. Other waiting messages stay pending.
+Accumulated context joins the next ordinary wake.
+
+A `/compact` sent while the agent is answering waits for that answer. The other
+commands interrupt it, and the interrupted message gets no reply.
+
+`/compact` accepts optional instructions. The runner replies in the same chat
+and thread with the token count before compaction and, when available, after it.
+If nothing was compacted, it relays the CLI's explanation, or says that the
+compaction was not confirmed. Automatic compaction stays silent.
+
 ## Slack: the `!` prefix
 
 Slack's client intercepts unregistered `/` commands ("not a valid command") and
@@ -237,6 +252,10 @@ messaging-group wirings and emits a grant list:
 - **Private DM chats:** one `chat` grant when the DM's own user is an admin/owner
   over a wired agent.
 
+The popup ends with `/compact` and `/clear` after `/restart`. Both go through
+the admin gate to the agent, including group taps like `/compact@botname`.
+The runner removes the bot suffix before dispatch.
+
 Grants are per chat, never per topic (Telegram command scopes cannot target a
 forum topic), so multiple topics that share one chat id are folded together and
 their wired-agent admin sets are unioned. `/voice` is added to a chat's grants
@@ -257,7 +276,8 @@ server-side scopes with the current grants at adapter startup:
    `all_private_chats`, `all_group_chats`, `all_chat_administrators`) plus every
    previously-applied per-chat scope no longer granted (revoked admins, unwired
    chats).
-4. `setMyCommands` for each current grant scope.
+4. `setMyCommands` for each current grant scope, unchanged ones included, so a
+   restart refreshes the list.
 5. Persist the applied scope set back to `telegram_command_scopes` for the next
    run's diff.
 

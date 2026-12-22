@@ -82,6 +82,18 @@ describe('toInboundMessage drops content-free service messages', () => {
     expect(env!.platformId).toBe('telegram:-1000000000001');
   });
 
+  it.each([
+    ['/compact@SomeBot', true],
+    ['/clear@somebot', true],
+    ['/compact@otherbot', false],
+    ['/myskill@somebot', false],
+  ])('recognizes agent menu taps addressed to this bot: %s', (text, addressed) => {
+    const entities = [{ type: 'bot_command', offset: 0, length: text.length }];
+    const env = toInboundMessage(ctxFor({ message_id: 25, date: 1_700_000_000, text, entities }), 'somebot', 1);
+    expect(env!.message.isMention).toBe(addressed);
+    expect((env!.message.content as InboundContent).text).toBe(text);
+  });
+
   it('marks group chats as groups and private chats as direct', () => {
     expect(
       toInboundMessage(ctxFor({ message_id: 23, date: 1_700_000_000, text: 'hi' }), 'bot', 1)!.message.isGroup,
