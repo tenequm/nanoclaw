@@ -458,11 +458,11 @@ async function testSkill(
   }
 }
 
-/** Installed skills by name. `except` leaves out what the core under test already carried, as a fork's does. */
+/** Installed skills by name. `except` leaves out channels the core under test already carried, as a fork's does. */
 function installedSkills(root: string, except: string[] = []): string[] {
   return detectInstalledSkills(root)
-    .map(({ name }) => name)
-    .filter((name) => !except.includes(name));
+    .filter(({ name, kind }) => kind === 'provider' || !except.includes(name))
+    .map(({ name }) => name);
 }
 
 async function testCombinedProviders(skills: RegistrySkill[]): Promise<void> {
