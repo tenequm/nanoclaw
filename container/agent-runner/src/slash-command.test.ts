@@ -2,9 +2,10 @@ import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 
 import { initTestSessionDb, closeSessionDb, getInboundDb } from './mailbox/sqlite/connection.js';
 import { getUndeliveredMessages } from './db/messages-out.js';
-import type { MessageInRow } from './db/messages-in.js';
+import { getPendingMessages, type MessageInRow } from './db/messages-in.js';
 import { categorizeMessage, isClearCommand } from './formatter.js';
 import { claudeRuntimeContract } from './provider-contracts/claude.js';
+import type { QueryInput } from './providers/types.js';
 import { MockProvider } from './providers/mock.js';
 import { runPollLoop } from './poll-loop.js';
 import { isUploadTraceCommand } from './upload-trace.js';
@@ -139,25 +140,99 @@ describe('no-answer nudge after a slash command', () => {
     expect(nudged(prompts)).toEqual([false, false, true]);
   });
 
-  it.each([
-    ['a passthrough command, which is a model turn', () => insertChat('m-skill', '/myskill')],
-    [
-      'a real message beside the command',
-      () => {
-        insertChat('m-compact', '/compact');
-        insertChat('m-next', 'what is left?');
-      },
-    ],
-    [
-      'a command behind context, which reaches the model as text',
+  it('still nudges a passthrough command', async () => {
+    const prompts = await promptsFrom(
+      () => insertChat('m-skill', '/myskill'),
+      (seen) => waitFor(() => seen.length === 2, 3000),
+    );
+    expect(nudged(prompts)).toEqual([false, true]);
+  });
+
+  it('runs a group tap alone and leaves earlier context unclaimed until a wake', async () => {
+    const prompts = await promptsFrom(
       () => {
         insertChat('m-context', 'old chatter', 0);
-        insertChat('m-compact', '/compact');
+        insertChat('m-compact', '/compact@SomeBot');
       },
-    ],
-  ])('still nudges %s', async (_label, insert) => {
-    const prompts = await promptsFrom(insert, (seen) => waitFor(() => seen.length === 2, 3000));
-    expect(nudged(prompts)).toEqual([false, true]);
+      async (seen) => {
+        await waitFor(() => seen.length > 0, 3000);
+        expect(seen).toEqual(['/compact']);
+        expect(getPendingMessages().map((m) => m.id)).toEqual(['m-context']);
+        insertChat('m-next', 'new question');
+        await waitFor(() => seen.length === 3, 3000);
+      },
+    );
+    expect(prompts[1]).toContain('old chatter');
+    expect(prompts[1]).toContain('new question');
+    expect(nudged(prompts)).toEqual([false, false, true]);
+  });
+
+  it('retains a restart wake that is only visible on the first poll', async () => {
+    const prompts = await promptsFrom(
+      () => {
+        insertChat('restart', 'resume work');
+        getInboundDb().exec("UPDATE messages_in SET on_wake = 1 WHERE id = 'restart'");
+        insertChat('compact', '/compact');
+      },
+      (seen) => waitFor(() => seen.length === 3, 3000),
+    );
+    expect(prompts[0]).toBe('/compact');
+    expect(prompts[1]).toContain('resume work');
+    expect(nudged(prompts)).toEqual([false, false, true]);
+  });
+
+  it('runs queued commands in order before answering an earlier wake exactly once', async () => {
+    insertChat('question', 'what is left?');
+    insertChat('first', '/compact keep the plan');
+    insertChat('second', '/cost');
+    getInboundDb().exec(
+      "INSERT INTO destinations (name, type, channel_type, platform_id) VALUES ('here', 'channel', 'telegram', 'chan-1')",
+    );
+    const queries: string[] = [];
+    const pending: string[][] = [];
+    class RecordingProvider extends MockProvider {
+      query(input: QueryInput) {
+        queries.push(input.prompt);
+        pending.push(getPendingMessages().map((m) => m.id));
+        const query = super.query(input);
+        if (input.prompt.startsWith('/compact')) {
+          const events = query.events;
+          query.events = (async function* () {
+            // Keep the command in flight across a follow-up poll.
+            await Bun.sleep(650);
+            yield* events;
+          })();
+        }
+        return query;
+      }
+    }
+    const seen: string[] = [];
+    const provider = new RecordingProvider({}, (prompt) => {
+      seen.push(prompt);
+      if (prompt.startsWith('/compact')) return 'Not enough messages to compact.';
+      return prompt.startsWith('/cost') ? '' : '<message to="here">one answer</message>';
+    });
+    const controller = new AbortController();
+    const loop = runPollLoop({
+      provider,
+      providerName: 'claude',
+      providerContract: claudeRuntimeContract,
+      cwd: '/tmp',
+      signal: controller.signal,
+    });
+    try {
+      await waitFor(() => getUndeliveredMessages().some((m) => JSON.parse(m.content).text === 'one answer'), 3000);
+    } finally {
+      controller.abort();
+      await loop;
+    }
+    expect(queries).toEqual(['/compact keep the plan', '/cost', expect.stringContaining('what is left?')]);
+    expect(seen).toEqual(queries);
+    expect(pending).toEqual([['question', 'second'], ['question'], []]);
+    expect(getUndeliveredMessages().map((m) => JSON.parse(m.content).text)).toEqual([
+      'Not enough messages to compact.',
+      'one answer',
+    ]);
   });
 });
 

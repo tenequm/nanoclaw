@@ -212,4 +212,4 @@ export type ProviderEvent =
    * event (tool call, thinking, partial message, anything) so the
    * poll-loop's idle timer stays honest during long tool runs.
    */
-  | { type: 'activity' };
+  | { type: 'activity'; compaction?: { before: number; after?: number }; commandOutput?: string };

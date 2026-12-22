@@ -18,6 +18,18 @@ binding handles them at the adapter.
 | `/pair revoke <device>` | Any user, direct chat only | Revokes your own device by short id, full id or exact name. Duplicate names require an id. This is the lost-phone path; host operators can still use `ncl devices revoke`. |
 | `/meet <link> [jev\|send\|pause]`, `/meet leave` | Core owner or admin over the chat's one agent | The agent joins a Google Meet as a voice participant through a Recall.ai bot, on the sender's own line, and this chat becomes where its calls talk. With `JEV_API_KEY` set it runs the meet-jev loop by default (`jev` says so too) on each participant's own audio, transcribed on the host, and answers when addressed or invited ([Voice calls and meetings](jev-gate.md#voice-calls-and-meetings-voice-meet-link)); `send`, the default without the key, wakes on the wake phrase and ends a turn on the send word, and `pause` makes a pause end it too. `leave` sends the bot away. See the [voice mode skill](../.claude/skills/add-voice-mode/SKILL.md). |
 
+## Pass-through admin commands
+
+After the host checks admin access, the runner handles `/clear` by starting a
+fresh session. Claude runs native admin commands such as `/compact`, `/context`
+and `/cost` one per query, in order. Other waiting messages stay pending.
+Accumulated context joins the next ordinary wake.
+
+`/compact` accepts optional instructions. The runner replies in the same chat
+and thread with the token count before compaction and, when available, after it.
+If nothing was compacted, it relays the CLI's explanation when available.
+Automatic compaction stays silent.
+
 ## Slack: the `!` prefix
 
 Slack's client intercepts unregistered `/` commands ("not a valid command") and

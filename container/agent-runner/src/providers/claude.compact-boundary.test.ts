@@ -15,12 +15,19 @@ const sdkMessages: unknown[] = [];
 mock.module('@anthropic-ai/claude-agent-sdk', () => ({
   query: () =>
     (async function* () {
-      for (const m of sdkMessages) yield m;
+      for (const m of sdkMessages) {
+        if (m instanceof Error) throw m;
+        yield m;
+      }
     })(),
 }));
 
 await import('./index.js');
 await import('../provider-contracts/index.js');
+const { initTestSessionDb, closeSessionDb } = await import('../mailbox/sqlite/connection.js');
+const { getUndeliveredMessages } = await import('../db/messages-out.js');
+const { processQuery } = await import('../poll-loop.js');
+const { extractRouting } = await import('../formatter.js');
 const { createProvider } = await import('./factory.js');
 const { MEMORY_SESSION_HOOK } = await import('../memory/session-hook.js');
 
@@ -28,12 +35,14 @@ let tmp: string;
 let prevHome: string | undefined;
 
 beforeEach(() => {
+  initTestSessionDb();
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-compact-'));
   prevHome = process.env.HOME;
   process.env.HOME = tmp;
 });
 
 afterEach(() => {
+  closeSessionDb();
   if (prevHome === undefined) delete process.env.HOME;
   else process.env.HOME = prevHome;
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -62,5 +71,86 @@ describe('compact_boundary translation', () => {
     expect(results.some((e) => (e.text ?? '').includes('Context compacted'))).toBe(false);
     // Compaction still registers as activity (heartbeat) alongside the per-message activity events.
     expect(events.filter((e) => e.type === 'activity').length).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('compaction replies', () => {
+  const manual = (post_tokens?: number) => ({
+    type: 'system',
+    subtype: 'compact_boundary',
+    compact_metadata: { trigger: 'manual', pre_tokens: 46000, post_tokens },
+  });
+  const result = (text: string) => ({ type: 'result', subtype: 'success', result: text });
+
+  async function replies(prompt: string, ...messages: unknown[]) {
+    sdkMessages.length = 0;
+    sdkMessages.push(...messages);
+    const provider = createProvider('claude');
+    provider.registerMemorySessionHook(MEMORY_SESSION_HOOK);
+    const query = provider.query({ prompt, cwd: tmp });
+    const pushed: string[] = [];
+    query.push = (text) => {
+      pushed.push(text);
+    };
+    const routing = {
+      ...extractRouting([]),
+      platformId: 'group',
+      channelType: 'telegram',
+      threadId: 'topic',
+      nativeCommandWake: true,
+    };
+    const run = processQuery(query, routing, [], 'claude', undefined, prompt, undefined, true);
+    if (messages.at(-1) instanceof Error) await expect(run).rejects.toThrow('stream closed');
+    else await run;
+    expect(pushed).toEqual([]);
+    return getUndeliveredMessages().map((row) => {
+      expect(row).toMatchObject({ kind: 'chat', platform_id: 'group', channel_type: 'telegram', thread_id: 'topic' });
+      return JSON.parse(row.content).text;
+    });
+  }
+
+  it('sends one manual notice in the command thread even with a nonempty result', async () => {
+    expect(await replies('/compact keep notes', manual(8000), result('Done'))).toEqual([
+      'Compacted: 46,000 tokens before, 8,000 after.',
+    ]);
+  });
+
+  it('reports the available count even when the stream closes before a result', async () => {
+    expect(await replies('/compact', manual())).toEqual(['Compacted: 46,000 tokens before.']);
+  });
+
+  it('avoids a second failure notice if the stream throws after compaction', async () => {
+    expect(await replies('/compact', manual(), new Error('stream closed'))).toEqual([
+      'Compacted: 46,000 tokens before.',
+    ]);
+  });
+
+  it('does not claim success when the query ends without output', async () => {
+    expect(await replies('/compact')).toEqual(['Compaction was not confirmed.']);
+  });
+
+  it('forwards a no-op result without nudging', async () => {
+    expect(await replies('/compact', result('Not enough messages to compact.'))).toEqual([
+      'Not enough messages to compact.',
+    ]);
+  });
+
+  it('keeps local command output when the result is empty', async () => {
+    const output = { type: 'system', subtype: 'local_command_output', content: 'Nothing to compact.' };
+    expect(await replies('/compact', output, result(''))).toEqual(['Nothing to compact.']);
+  });
+
+  it('sends one CLI error without nudging', async () => {
+    const error = { type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['Compaction failed.'] };
+    expect(await replies('/compact', error)).toEqual(['Compaction failed.']);
+  });
+
+  it('leaves automatic compaction silent on other turns', async () => {
+    const auto = {
+      type: 'system',
+      subtype: 'compact_boundary',
+      compact_metadata: { trigger: 'auto', pre_tokens: 46000 },
+    };
+    expect(await replies('/context', auto, result(''))).toEqual([]);
   });
 });

@@ -642,16 +642,15 @@ export class ClaudeProvider implements AgentProvider {
           } else {
             yield { type: 'error', message: blocked.message, retryable: false, classification: blocked.classification };
           }
-        } else if (message.type === 'system' && (message as { subtype?: string }).subtype === 'compact_boundary') {
-          const meta = (message as { compact_metadata?: { pre_tokens?: number } }).compact_metadata;
-          const detail = meta?.pre_tokens ? ` (${meta.pre_tokens.toLocaleString()} tokens compacted)` : '';
-          // Not a `result`: the poll loop treats result text as the agent's turn
-          // output — a synthetic "Context compacted." result has no <message>
-          // block, so it triggers the "response was not delivered — please
-          // re-send" nudge and the agent duplicates its previous message.
-          // Compaction is bookkeeping: log it, count it as activity only.
-          log(`Context compacted${detail}.`);
-          yield { type: 'activity' };
+        } else if (message.type === 'system' && message.subtype === 'local_command_output') {
+          yield { type: 'activity', commandOutput: message.content };
+        } else if (message.type === 'system' && message.subtype === 'compact_boundary') {
+          // A synthetic result would nudge the model to repeat its last answer.
+          const meta = message.compact_metadata;
+          log(`Context compacted (${meta.pre_tokens.toLocaleString()} tokens before).`);
+          if (meta.trigger === 'manual') {
+            yield { type: 'activity', compaction: { before: meta.pre_tokens, after: meta.post_tokens } };
+          }
         } else if (message.type === 'system' && (message as { subtype?: string }).subtype === 'task_notification') {
           const tn = message as { summary?: string };
           yield { type: 'progress', message: tn.summary || 'Task notification' };

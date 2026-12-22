@@ -33,6 +33,7 @@ import {
   type RoutingContext,
 } from './formatter.js';
 import { stripHarnessTagArtifacts } from './harness-tag-strip.js';
+import { slashCommandName } from './slash-command.generated.js';
 import { isUploadTraceCommand, uploadTrace } from './upload-trace.js';
 import type { AgentProvider, AgentQuery, ProviderEvent, ProviderExchange } from './providers/types.js';
 import type { ProviderRuntimeContract } from './provider-contracts/registry.js';
@@ -133,11 +134,13 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
 
   let pollCount = 0;
   let isFirstPoll = true;
+  let deferredWake: MessageInRow[] | undefined;
   let startForCall = process.env.NANOCLAW_WAKE_REASON === 'voice-call' && config.provider.startsIdle === true;
   while (true) {
     if (config.signal?.aborted) return;
     // Skip system messages — they're responses for MCP tools (e.g., ask_user_question)
-    const messages = getPendingMessages(isFirstPoll).filter((m) => m.kind !== 'system');
+    const messages = deferredWake ?? getPendingMessages(isFirstPoll).filter((m) => m.kind !== 'system');
+    deferredWake = undefined;
     isFirstPoll = false;
     pollCount++;
 
@@ -180,9 +183,26 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
     const isUploadTrace = (m: MessageInRow) =>
       (m.kind === 'chat' || m.kind === 'chat-sdk') && !isSessionEcho(m) && isUploadTraceCommand(m);
     const isCommand = (m: MessageInRow) => isClear(m) || isUploadTrace(m);
+    // Native commands only dispatch as the first input of a fresh query.
+    const nativeCommand =
+      nativeSlashCommands &&
+      messages.find(
+        (m) =>
+          (m.kind === 'chat' || m.kind === 'chat-sdk') &&
+          !isCommand(m) &&
+          categorizeMessage(m, config.providerName).category === 'admin',
+      );
+    // on_wake rows are invisible after the first poll. Keep that batch until they run.
+    if (nativeCommand && messages.some((m) => m !== nativeCommand && m.on_wake)) {
+      deferredWake = messages.filter((m) => m !== nativeCommand);
+    }
     // Context rows beside a command never wake a turn on their own (the
     // accumulate gate above): they stay pending for the next message.
-    const batch = messages.some((m) => m.trigger === 1 && !isCommand(m)) ? messages : messages.filter(isCommand);
+    const batch = nativeCommand
+      ? [nativeCommand]
+      : messages.some((m) => m.trigger === 1 && !isCommand(m))
+        ? messages
+        : messages.filter(isCommand);
     const ids = batch.map((m) => m.id);
     markProcessing(ids);
 
@@ -196,29 +216,13 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
         log('Clearing session (resetting continuation)');
         continuation = undefined;
         clearContinuation(config.providerName);
-        const route = extractRouting([msg]);
-        await writeMessageOut({
-          id: generateId(),
-          kind: 'chat',
-          platform_id: route.platformId,
-          channel_type: route.channelType,
-          thread_id: route.threadId,
-          content: JSON.stringify({ text: 'Session cleared.' }),
-        });
+        await replyToCommand(extractRouting([msg]), 'Session cleared.');
         commandIds.push(msg.id);
         continue;
       }
       if (isUploadTrace(msg)) {
         log('Uploading session trace to Hugging Face');
-        const route = extractRouting([msg]);
-        await writeMessageOut({
-          id: generateId(),
-          kind: 'chat',
-          platform_id: route.platformId,
-          channel_type: route.channelType,
-          thread_id: route.threadId,
-          content: JSON.stringify({ text: uploadTrace(config.providerName) }),
-        });
+        await replyToCommand(extractRouting([msg]), uploadTrace(config.providerName));
         commandIds.push(msg.id);
         continue;
       }
@@ -261,13 +265,7 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
     // Routed from the messages the turn answers: a command or a task its
     // script skipped never sets the thread.
     const routing = extractRouting(keep);
-    // The provider only dispatches a command that opens the prompt. A real
-    // message beside it still expects an answer.
-    const isNativeAdmin = (m: MessageInRow): boolean =>
-      nativeSlashCommands &&
-      (m.kind === 'chat' || m.kind === 'chat-sdk') &&
-      categorizeMessage(m, config.providerName).category === 'admin';
-    routing.nativeCommandWake = isNativeAdmin(keep[0]) && keep.every((m) => m.trigger === 0 || isNativeAdmin(m));
+    routing.nativeCommandWake = !!nativeCommand;
 
     // Format messages: passthrough commands get raw text (only if the
     // provider natively handles slash commands), others get XML.
@@ -330,6 +328,17 @@ function formatMessagesWithCommands(
   return parts.join('\n\n');
 }
 
+async function replyToCommand(route: RoutingContext, text: string): Promise<void> {
+  await writeMessageOut({
+    id: generateId(),
+    kind: 'chat',
+    platform_id: route.platformId,
+    channel_type: route.channelType,
+    thread_id: route.threadId,
+    content: JSON.stringify({ text }),
+  });
+}
+
 interface QueryResult {
   continuation?: string;
 }
@@ -356,6 +365,8 @@ export async function processQuery(
 ): Promise<QueryResult> {
   // adoptTurn mutates routing in place; keep the caller's batch route intact.
   routing = { ...routing };
+  const compact = routing.nativeCommandWake && slashCommandName(initialPrompt) === '/compact';
+  let compactReply: string | undefined;
   let queryContinuation: string | undefined;
   let done = false;
   let unwrappedNudged = false;
@@ -486,7 +497,8 @@ export async function processQuery(
   let endedForCommand = false;
   let mailboxFailureStreak = 0;
   const pollHandle = setInterval(() => {
-    if (done || pollInFlight || endedForCommand) return;
+    // A second command would abort the first, and a pushed wake could be folded into its result.
+    if (done || pollInFlight || endedForCommand || routing.nativeCommandWake) return;
     pollInFlight = true;
 
     void (async () => {
@@ -607,6 +619,7 @@ export async function processQuery(
   }, ACTIVE_POLL_INTERVAL_MS);
 
   try {
+    if (compact) query.end();
     for await (const event of query.events) {
       handleEvent(event, routing);
       touchHeartbeat();
@@ -620,6 +633,23 @@ export async function processQuery(
         // effectively orphaned and the next message started a blank
         // Claude session with no prior context.
         setContinuation(providerName, event.continuation);
+      } else if (compact) {
+        // Command output is already addressed. Bypass model delivery and both corrective nudges.
+        if (event.type === 'activity' && event.compaction) {
+          const { before, after } = event.compaction;
+          const post = after == null ? '' : `, ${after.toLocaleString('en-US')} after`;
+          compactReply = `Compacted: ${before.toLocaleString('en-US')} tokens before${post}.`;
+        } else if (event.type === 'activity' && event.commandOutput) {
+          compactReply ??= event.commandOutput.trim() || undefined;
+        } else if (event.type === 'result') {
+          compactReply ??= event.error?.trim() || event.text?.trim() || undefined;
+          notifyExchangeComplete(onExchangeComplete, {
+            prompt: initialPrompt,
+            result: compactReply ?? '',
+            continuation: queryContinuation ?? initialContinuation,
+            status: event.isError ? 'error' : 'completed',
+          });
+        }
       } else if (event.type === 'text') {
         // Assistant text emitted mid-turn (e.g. between tool calls). The
         // final result only carries the LAST assistant text, so complete
@@ -814,6 +844,7 @@ export async function processQuery(
         if (next) adoptTurn(next);
         else {
           answering = false;
+          if (routing.nativeCommandWake) query.end();
           enterIdle();
         }
       }
@@ -830,7 +861,7 @@ export async function processQuery(
       continuation: queryContinuation ?? initialContinuation,
       status: 'error',
     });
-    if (!cancelled) {
+    if (!cancelled && !compact) {
       // Completed turns are no longer answering or queued. Preserve partial
       // output from unfinished turns and report that the run did not finish.
       // Retrying the same route or several queued turns in one thread needs
@@ -861,6 +892,7 @@ export async function processQuery(
     // dead container leaves it 'processing' for the host to retry.
     if (turnMessageIds.length > 0) markCompleted(turnMessageIds);
     enterIdle();
+    if (compact) await replyToCommand(routing, compactReply ?? 'Compaction was not confirmed.');
   }
 
   return { continuation: queryContinuation };
