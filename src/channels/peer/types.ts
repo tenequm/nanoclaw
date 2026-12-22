@@ -562,6 +562,10 @@ export interface SessionInfo {
   machine: MachineName;
   status: string;
   registeredAt: Ms;
+  /**
+   * A peer address as the hub assigns it (D13): an agent "atlas", or a session "name@project" or "name@project:machine".
+   */
+  spawnedBy?: string;
 }
 export interface SessionRegisterResponse {
   session: SessionInfo;
