@@ -43,6 +43,10 @@ export function getAllDestinations(): DestinationEntry[] {
   return getAgentMailbox().operations.getDestinations().map(destinationEntry);
 }
 
+export function getMeshMachines() {
+  return getAgentMailbox().operations.getMeshMachines();
+}
+
 export function getMeshPeers() {
   return getAgentMailbox().operations.getMeshPeers();
 }

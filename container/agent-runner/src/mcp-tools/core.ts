@@ -9,7 +9,7 @@
 import fs from 'fs';
 import path from 'path';
 
-import { getMeshPeers, resolveNamedDestination, getAllDestinations } from '../destinations.js';
+import { getMeshMachines, getMeshPeers, resolveNamedDestination, getAllDestinations } from '../destinations.js';
 import { getMessageIdBySeq, getRoutingBySeq, writeMessageOut } from '../db/messages-out.js';
 import { getCurrentInReplyTo, getCurrentReplyRoute } from '../db/session-state.js';
 import { resolveDestinationThread } from '../db/session-routing.js';
@@ -80,18 +80,27 @@ function resolveSeqTarget(
 export const listPeers: McpToolDefinition = {
   tool: {
     name: 'list_peers',
-    description: 'List mesh peers you can message, with their address, kind, machine, project and status.',
-    inputSchema: { type: 'object', properties: {} },
+    description: 'List mesh peers you can message, with their address, kind, machine, project and status, and the machines that can launch agents.',
+    inputSchema: {
+      type: 'object',
+      properties: { projects: { type: 'boolean', description: 'Include the projects offered by each machine.' } },
+    },
   },
-  async handler() {
-    const peers = getMeshPeers().map(({ address, kind, machine, project, status }) => ({
+  async handler(args) {
+    const machines = getMeshMachines().map(({ name, status, projects }) => ({
+      name,
+      status,
+      ...(args.projects === true ? { projects } : {}),
+    }));
+    const peers = getMeshPeers().map(({ address, kind, machine, project, status, spawnedBy }) => ({
+      ...(spawnedBy ? { spawned_by: spawnedBy } : {}),
       address,
       kind,
       machine,
       project,
       status,
     }));
-    return ok(JSON.stringify({ peers }));
+    return ok(JSON.stringify({ peers, machines }));
   },
 };
 

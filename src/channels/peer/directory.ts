@@ -4,7 +4,7 @@ import { getActiveSessions } from '../../db/sessions.js';
 import { onHostShutdown, onHostStart } from '../../host-lifecycle.js';
 import { log } from '../../log.js';
 import { withExistingMailboxSession, withMailboxSession } from '../../session-manager.js';
-import { listPeers, onMeshChange } from './store.js';
+import { listPeers, machineOffers, onMeshChange } from './store.js';
 
 async function directory() {
   return getDb().transaction(async () => {
@@ -13,21 +13,24 @@ async function directory() {
     );
     const ids = new Map(members.map((m) => [m.address, m.agent_group_id]));
     const peers = members.length ? await listPeers() : [];
+    const machines = members.length ? await machineOffers() : [];
     const memberIds = new Set(ids.values());
-    const rows = peers.map(({ address, kind, machine, project, status }) => ({
+    const rows = peers.map(({ address, kind, machine, project, status, spawnedBy }) => ({
       address,
       kind,
       machine,
       project,
       status,
+      spawnedBy,
       agentGroupId: ids.get(address) ?? null,
     }));
-    const version = JSON.stringify(rows);
+    const version = JSON.stringify([rows, machines]);
     return {
       versionFor: (agentId: string) => (memberIds.has(agentId) ? version : ''),
       write(agentId: string, sessionId: string, open: typeof withExistingMailboxSession) {
         return open(agentId, sessionId, (mailbox) => {
-          mailbox.replaceMeshPeers(memberIds.has(agentId) ? rows : []);
+          if (memberIds.has(agentId)) mailbox.replaceMeshPeers(rows, machines);
+          else mailbox.replaceMeshPeers([]);
           return true;
         });
       },

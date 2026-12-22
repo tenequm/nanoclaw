@@ -60,18 +60,22 @@ for (const name of [
   'HeartbeatRequest',
   'ReportsRequest',
   'SendRequest',
+  'SpawnRequest',
+  'StopRequest',
 ])
   includeSchema(name);
 // Let the send handler return the protocol's empty_text error and charge the attempt.
 delete requestSchemas.SendRequest.properties.text.minLength;
+delete requestSchemas.SpawnRequest.properties.brief.minLength;
 // Protocol 1 readers ignore new status, report kind and reason values.
 delete requestSchemas.StateReport.properties.state.enum;
+delete requestSchemas.AgentReport.properties.state.enum;
 delete requestSchemas.SessionRegisterRequest.properties.status.enum;
 delete requestSchemas.HeartbeatRequest.properties.sessions.items.properties.status.enum;
 requestSchemas.Report.oneOf.push({
   type: 'object',
   required: ['kind', 'id'],
-  properties: { kind: { type: 'string', not: { enum: ['idle', 'state'] } }, id: { $ref: '#/components/schemas/Uuid' } },
+  properties: { kind: { type: 'string', not: { enum: ['idle', 'state', 'agent'] } }, id: { $ref: '#/components/schemas/Uuid' } },
 });
 await writeFile(
   new URL('requests.json', dir),

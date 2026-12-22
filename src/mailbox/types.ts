@@ -2,6 +2,7 @@ import type {
   ContainerRecord,
   DestinationRecord,
   MeshPeerRecord,
+  MeshMachineRecord,
   DirectOutboundWrite,
   InboundWrite,
   OutboundDelivery,
@@ -112,7 +113,7 @@ export type WakeEvidence = 'woken' | 'chatter' | 'none';
 
 export interface InboundMailbox {
   setRouting(routing: SessionRouting): void;
-  replaceMeshPeers(entries: MeshPeerRecord[]): void;
+  replaceMeshPeers(entries: MeshPeerRecord[], machines?: MeshMachineRecord[]): void;
   replaceDestinations(entries: Destination[]): void;
   /** When supplied, record the outbound failure atomically with its notice. */
   insertMessage(message: InboundMessage, failedOutboundId?: string): Promise<void>;

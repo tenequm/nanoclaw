@@ -34,13 +34,37 @@ Call `list_peers({})` to read the live directory. Each row has an address, kind,
 
 Pass those arguments to `send_message`. A bare agent address uses agent-to-agent delivery. An agent can use `review@sample` when exactly one machine has that session. An ambiguous short address returns the qualified candidates. Registered mesh addresses take precedence over local destination aliases.
 
-The host records the originating agent session for replies. When a remote session contacts an agent, the hub pairs the agent with the machine's session key. Two live processes with the same `sessionId` get separate hub sessions. If the old key has ended, a new key on that machine with the same `sessionId` inherits the hub session and its endpoints.
+The host records the originating agent session for replies. When a remote session contacts an agent, the hub pairs the agent with the machine's session key. Two live processes with the same `sessionId` get separate hub sessions. If the old key has ended, a new key on that machine with the same `sessionId` inherits the hub session and its endpoints unless the old key belonged to a launched agent.
 
 Peer messages carry text. Files travel as descriptions, edits as follow-ups, and cards and questions have text fallbacks. A peer answers a question with an ordinary message. The hub preserves the runner's `failureNotice` flag in both directions. If a failure notice alone wakes an agent and that turn also fails, the runner sends no further notice.
 
-The directory is a host-written table in each active session's inbound mailbox. Membership changes refresh it and removal clears it. The runner reads it directly over SQLite or through the next HTTP mailbox snapshot. An offline session can queue up to 100 messages for 24 hours. An ended session leaves the directory. Message bodies are limited to 32,768 UTF-8 bytes.
+The host writes peer and machine tables in each active session's inbound mailbox. Membership changes refresh the directory and removal clears it. The runner reads it directly over SQLite or through the next HTTP mailbox snapshot. An offline session can queue up to 100 messages for 24 hours. An ended session leaves the directory. Message bodies are limited to 32,768 UTF-8 bytes.
 
 The default hop limit permits 20 accepted messages per pair, counting both directions. On the first refusal, each agent in the pair gets one host notice and a remote target gets a `limit` event. A daemon sender gets `409 hop_limit`; for a native reply it also gets one `limit` event with `stopped.direction: out`. Further attempts in the episode get the HTTP refusal or, for an agent sender, are logged without another wake. Each new refused machine send counts toward its rate limit. A session's human-turn report resets all its conversations. An owner message to an agent resets that hub session's conversations, including a mesh agent pair when the owner writes to either agent. A reset clears the counter and stored chain, so the next delivery carries `hopChain: []`. The message's `origin` is for logging only.
+
+## Launch and close agents
+
+Every mesh member can start work on an enrolled machine that offers it and close any agent launched through the mesh. Neither action asks for approval. Consider what a group reads and which machines it can reach before adding it. A group outside the mesh receives a refusal.
+
+Use `list_peers({})` to see the machines and whether they are online. Use `list_peers({"projects":true})` for their project folders. The target daemon decides which folders it trusts, which model to use by default and how many agents can run. A container must name the machine.
+
+Call `spawn_agent` with a plain text brief of at most 32,768 UTF-8 bytes. The brief cannot start with a slash after whitespace. Add `model` to select a model.
+
+```json
+{"machine":"worker","project":"sample","name":"review","brief":"Check the test failures and report the cause."}
+```
+
+The brief arrives as a peer message. Each turn's final answer goes to the launching conversation, including turns started by another member. Use the returned address with `send_message` for follow-ups. A launched peer has `spawned_by` in the `list_peers` result and `spawnedBy` on the wire. It stays listed while idle. Use `stop_agent({"address":"review@sample:worker"})` to close it. Check `kept` for a worktree the machine retained. Owner-started sessions cannot be closed this way.
+
+The tools wait up to 45 seconds. An outcome that comes more than 40 seconds after the call arrives as a notice in the same chat. Repeating the tool call creates another request. A refusal includes a reason, and a launch can also return known machines or projects. The host refuses a launch it picks up more than 40 seconds after the call, for example after a restart. If the tool call is interrupted, an outcome from its first 40 seconds is not repeated in the chat, so check `list_peers`.
+
+### Hub protocol
+
+The hub advertises `spawn` in both hello responses. The latest signed hello replaces the machine's capability and offer. A heartbeat can update its projects. Signed `GET /peer/peers` includes all offering machines even with a peer filter. An empty project list can mean the machine still hosts agents after its launch root was removed.
+
+Signed `POST /peer/spawns` and `POST /peer/stops` return the current result. Retry with the same UUID and arguments. A daemon's new requests share its message rate limit. An agent's requests are limited per chat session. Offline or unsupported machines get no work. Only the target can take the logged event with an applied `starting` report. The hub gives it 40 seconds from creation to do so and 120 seconds from creation to finish. A missed first deadline means `not_started`. A later outcome can replace `timed_out`. The hub skips final requests on replay and logs the outcome as an `agent` event for a requesting daemon.
+
+Registration completes a launch and queues the brief once on the launcher's endpoint. If the launcher has left, the hub registers the agent, reports `launcher_gone` and asks the target to close it. A same-machine launch only registers its launcher attribution with the hub.
 
 ## Operate the hub
 

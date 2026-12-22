@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { z } from 'zod';
+import { registerDeliveryAction } from '../../delivery.js';
+import { unguarded } from '../../guard/index.js';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import requests from './requests.json' with { type: 'json' };
 import type { ChannelAdapter, ChannelDefaults } from '../adapter.js';
@@ -18,19 +21,20 @@ import {
   getMachine,
   limits,
   listPeers,
+  machineOffers,
   meshChanged,
   PeerError,
   PEER_PROTOCOL,
   registerSession,
-  streamRevision,
   refreshAgentStatus,
   remoteSession,
   verifyPeerRequest,
 } from './store.js';
-import { drainInbound, routeAgentPeer, sendRemote } from './routing.js';
+import { agentMode, drainInbound, routeAgentPeer, sendRemote } from './routing.js';
 import { endRemote, heartbeat, reports, resetHops, sweepPeers } from './lifecycle.js';
 import { closeStreams, currentStream, liveEpoch, openStream } from './stream.js';
 import type { HelloRequest, PeerSchemas } from './types.js';
+import { refuseTool, requestOperation } from './spawn.js';
 import './agent-docs.js';
 
 const ajv = new Ajv2020({ strict: false, validateFormats: false }).addSchema(requests, 'peer');
@@ -56,7 +60,7 @@ function helloInfo() {
   return {
     protocol: PEER_PROTOCOL,
     minProtocol: PEER_PROTOCOL,
-    features: ['agents', 'sessions', 'hop-limit'],
+    features: ['agents', 'sessions', 'hop-limit', 'spawn'],
     serverTime: Date.now(),
   };
 }
@@ -75,11 +79,12 @@ async function hello(machineId: string, body: HelloRequest) {
       fail(409, 'machine_in_use', 'Machine already has an active daemon.', { epoch: machine.epoch });
     const epoch = reconnect ? machine.epoch : machine.epoch + 1;
     await db.run(
-      'UPDATE peer_machines SET epoch=?,instance=?,epoch_seen_at=?,last_seen_at=? WHERE id=?',
+      'UPDATE peer_machines SET epoch=?,instance=?,epoch_seen_at=?,last_seen_at=?,spawn_projects=? WHERE id=?',
       epoch,
       body.instance,
       now,
       now,
+      body.capabilities.includes('spawn') ? JSON.stringify(body.spawn?.projects ?? []) : null,
       machine.id,
     );
     const logId = await db.get<{ id: string }>('SELECT id FROM peer_log');
@@ -96,7 +101,7 @@ async function hello(machineId: string, body: HelloRequest) {
       },
     };
   });
-  streamRevision.directory++;
+  meshChanged();
   old?.close(
     old.epoch === response.epoch
       ? undefined
@@ -143,6 +148,7 @@ export async function dispatchPeer(req: IncomingMessage, res: ServerResponse, po
         )
           fail(400, 'bad_request', 'Invalid directory filter.');
         return json(res, 200, {
+          machines: await machineOffers(),
           peers: (await listPeers()).filter(
             (p) => (!project || p.project === project) && (!name || p.machine === name),
           ),
@@ -168,6 +174,16 @@ export async function dispatchPeer(req: IncomingMessage, res: ServerResponse, po
       return json(res, 200, await heartbeat(machine.id, decode('HeartbeatRequest', body)));
     if (path === '/peer/reports' && method === 'POST')
       return json(res, 200, await reports(machine.id, decode('ReportsRequest', body)));
+    if (path === '/peer/spawns' && method === 'POST') {
+      const { epoch, from, ...launch } = decode('SpawnRequest', body);
+      const caller = { machineId: machine.id, epoch, key: from.session };
+      return json(res, 200, { result: await requestOperation(launch, caller) });
+    }
+    if (path === '/peer/stops' && method === 'POST') {
+      const { epoch, from, id, address } = decode('StopRequest', body);
+      const caller = { machineId: machine.id, epoch, key: from.session };
+      return json(res, 200, { result: await requestOperation({ id, address }, caller) });
+    }
     if (path === '/peer/messages' && method === 'POST') {
       return json(res, 200, await sendRemote(machine.id, decode('SendRequest', body)));
     }
@@ -175,6 +191,14 @@ export async function dispatchPeer(req: IncomingMessage, res: ServerResponse, po
     if (session) {
       const [, key, action] = session;
       if (!action && method === 'PUT') {
+        // A bad optional launch annotation must never prevent session registration.
+        if (
+          body &&
+          typeof body === 'object' &&
+          'spawn' in body &&
+          !ajv.validate('peer#/components/schemas/SessionRegisterRequest/properties/spawn', body.spawn)
+        )
+          delete body.spawn;
         const value = await registerSession(machine.id, key, decode('SessionRegisterRequest', body));
         return json(res, 200, { session: value });
       }
@@ -270,3 +294,39 @@ export function createPeerAdapter(): ChannelAdapter {
   };
 }
 registerChannelAdapter('peer', { factory: createPeerAdapter, defaults });
+
+const launchArgs = z.object({
+  machine: z.string().min(1).max(16),
+  project: z.string().min(1).max(100),
+  name: z.string().min(1).max(40),
+  brief: z.string().min(1),
+  model: z.string().regex(new RegExp(requests.components.schemas.SpawnRequest.properties.model.pattern)).optional(),
+});
+const closeArgs = z.object({ address: z.string().min(1).max(100) });
+
+for (const action of ['spawn_agent', 'stop_agent'] as const) {
+  registerDeliveryAction(
+    action,
+    async (content, session, outbound) => {
+      if (!outbound) throw new Error(action + ' needs its outbound row');
+      const { id, timestamp } = outbound;
+      const caller = { sessionId: session.id, askedAt: timestamp ? Date.parse(timestamp) : Date.now() };
+      const args = (action === 'spawn_agent' ? launchArgs : closeArgs).safeParse(content);
+      // The runner checks both before it writes the row.
+      if (!args.success || !ajv.validate('peer#/components/schemas/Uuid', id))
+        throw new Error('Invalid ' + action + ' request');
+      const fields = args.data;
+      const input =
+        'brief' in fields
+          ? { ...fields, id, model: fields.model ?? null, fromMode: await agentMode(session) }
+          : { ...fields, id };
+      try {
+        await requestOperation(input, caller);
+      } catch (error) {
+        if (!(error instanceof PeerError)) throw error;
+        await refuseTool(input, caller, error);
+      }
+    },
+    unguarded('Every mesh member may launch and close agents without approval. Membership is checked on the host.'),
+  );
+}

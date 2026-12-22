@@ -77,11 +77,15 @@
             }
           },
           "capabilities": {
-            "description": "What the daemon does (open set) - receipts, idle, human-turn, later ones.",
+            "description": "What the daemon does (open set) - receipts, idle, human-turn, spawn (A6), later ones.",
             "type": "array",
             "items": {
               "type": "string"
             }
+          },
+          "spawn": {
+            "$ref": "#/components/schemas/SpawnOffer",
+            "description": "Present exactly when capabilities names spawn; every hello carries the current offer (A6)."
           }
         }
       },
@@ -94,6 +98,23 @@
         "description": "A connection epoch (contract.md section 5); it changes only when the daemon process holding it changes. Every write and the stream carry the live one; any other answers 409 superseded (A2).",
         "type": "integer",
         "minimum": 1
+      },
+      "SpawnOffer": {
+        "description": "What this machine launches agents in (A6).",
+        "type": "object",
+        "required": [
+          "projects"
+        ],
+        "properties": {
+          "projects": {
+            "description": "The folder names a launch accepts, complete and sorted - the direct children of the daemon's spawn roots whose folder trust Claude Code has recorded under the given or the resolved path. Empty when the daemon has no root but still hosts launched agents. The first root wins a repeated name.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
       },
       "SessionRegisterRequest": {
         "type": "object",
@@ -114,7 +135,7 @@
           },
           "sessionId": {
             "type": "string",
-            "description": "Claude Code's session id, an attribute (it changes on /clear)."
+            "description": "The Claude Code session id (it changes on /clear), the stable Codex thread UUID or the agy conversation UUID (the thread ID until T3 Code's agy names its conversation)."
           },
           "name": {
             "type": "string",
@@ -131,18 +152,36 @@
           "status": {
             "type": "string",
             "x-amesh-open": false,
-            "description": "The registry's status at registration; waiting and others map to busy. Later changes travel in the heartbeat (A2)."
+            "description": "An omitted registry status defaults to busy. Of explicit statuses, idle maps to idle and other nonempty strings map to busy. Later changes travel in the heartbeat (A2)."
           },
           "entrypoint": {
             "type": "string",
-            "description": "cli or sdk-cli (open set)."
+            "description": "cli, sdk-cli, t3-code, codex or agy (open set)."
           },
           "claudeCode": {
             "type": "string",
-            "description": "The session's Claude Code version."
+            "description": "The Claude Code version, or an empty string for a Codex or agy session."
           },
           "startedAt": {
             "$ref": "#/components/schemas/Ms"
+          },
+          "spawn": {
+            "description": "Only for an agent launched through the mesh, in every register of it (A6). An id the hub sent to this machine completes that launch, and the hub then uses its own launcher, not by. A register never fails because of this field.",
+            "type": "object",
+            "required": [
+              "id",
+              "by"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/Uuid",
+                "description": "The launch: the spawn event's id, or one the daemon minted for a launch on its own machine."
+              },
+              "by": {
+                "$ref": "#/components/schemas/Address",
+                "description": "The launcher's address when it launched the agent."
+              }
+            }
           }
         }
       },
@@ -151,6 +190,16 @@
         "type": "integer",
         "format": "int64",
         "minimum": 0
+      },
+      "Uuid": {
+        "description": "A message or frame id, RFC 4122 text form, lower case (it becomes the native msg_id).",
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      },
+      "Address": {
+        "description": "A peer address as the hub assigns it (D13): an agent \"atlas\", or a session \"name@project\" or \"name@project:machine\".",
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9._-]{0,39}(@[a-z0-9][a-z0-9._-]{0,39}(:[a-z0-9][a-z0-9-]{0,15})?)?$"
       },
       "HumanTurnRequest": {
         "type": "object",
@@ -228,11 +277,15 @@
                 }
               }
             }
+          },
+          "spawn": {
+            "$ref": "#/components/schemas/SpawnOffer",
+            "description": "Only when the offer changed since the last answered hello or heartbeat; absent means unchanged (A6)."
           }
         }
       },
       "SessionKey": {
-        "description": "<pid> + \"-\" + first 8 hex of SHA-256(procStart as the registry stores it) (*proposed*, contract.md section 6).",
+        "description": "Claude Code uses <pid> + \"-\" + the first 8 hex of SHA-256(procStart). For a T3 Code session whose reported thread ID the daemon binds (see the t3Thread parameter), hash the ASCII bytes t3, one zero byte, and the thread ID with SHA-256 instead. Codex hashes its canonical thread UUID text with SHA-256. An Antigravity CLI conversation hashes the ASCII bytes agy, one zero byte, and its conversation UUID; in a T3 Code thread it uses the thread ID like Claude Code. An agent launched through the mesh hashes the ASCII bytes bg, one zero byte, and the session ID it was launched with, whatever its later process or session ID (A6). The decimal prefix is 2^32 plus the first four digest bytes as a big-endian unsigned integer. The suffix is bytes 4 through 7 as lowercase hex. This preserves the hub key grammar across resume and places thread-derived keys outside the kernel PID range.",
         "type": "string",
         "pattern": "^[1-9][0-9]{0,9}-[0-9a-f]{8}$"
       },
@@ -265,6 +318,9 @@
             "$ref": "#/components/schemas/IdleReport"
           },
           {
+            "$ref": "#/components/schemas/AgentReport"
+          },
+          {
             "type": "object",
             "required": [
               "kind",
@@ -276,7 +332,8 @@
                 "not": {
                   "enum": [
                     "idle",
-                    "state"
+                    "state",
+                    "agent"
                   ]
                 }
               },
@@ -290,7 +347,8 @@
           "propertyName": "kind",
           "mapping": {
             "state": "#/components/schemas/StateReport",
-            "idle": "#/components/schemas/IdleReport"
+            "idle": "#/components/schemas/IdleReport",
+            "agent": "#/components/schemas/AgentReport"
           }
         }
       },
@@ -335,13 +393,8 @@
           }
         }
       },
-      "Uuid": {
-        "description": "A message or frame id, RFC 4122 text form, lower case (it becomes the native msg_id).",
-        "type": "string",
-        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-      },
       "DropReason": {
-        "description": "Claude Code's guard (rate-limited, queue-full: retried after pacing, then dropped;\nduplicate, hop-loop, hop-runaway: never retried); oversized (over the native line\nlimit, refused before writing); session_gone (the inbox no longer accepts);\nunknown_session (the daemon does not host that key, L18); queue_expired (past\nqueueTtlMs, D19); ended (the target ended with it queued); interrupted (the daemon\nrestarted between recording the id and finishing the inbox write, so it may or may not\nhave arrived; A1); route_failed (the hub could not write it into the agent's hub\nsession; A1). Open set.",
+        "description": "Claude Code's guard (rate-limited, queue-full: retried after pacing, then dropped;\nduplicate, hop-loop, hop-runaway: never retried); oversized (over the native line\nlimit, refused before writing); session_gone (the inbox no longer accepts);\nunknown_session (the daemon does not host that key, L18); queue_expired (past\nqueueTtlMs, D19); ended (the target ended with it queued); interrupted (the daemon\nrestarted between recording the id and finishing the inbox write, so it may or may not\nhave arrived; A1); route_failed (the hub could not write it into the agent's hub\nsession, A1; for an idle hosted T3 thread, nothing was sent because the t3 CLI\nfailed (thread show or thread send) or the thread is waiting on its user's answer, which a\nsend would supply; for agy, the message could not be stored, 64 were already waiting, or the\nsession had just ended). Open set.",
         "type": "string",
         "x-amesh-open": true
       },
@@ -369,6 +422,70 @@
             "$ref": "#/components/schemas/Ms"
           }
         }
+      },
+      "AgentReport": {
+        "description": "The target's answer to a spawn or stop event (A6). starting is sent before anything is run, and the daemon goes on only if it is applied; repeating it for a launch or close already taken is applied again until that is final. Only the machine the event was sent to can report it. A started launch is reported by the agent's register, never here.",
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "state",
+          "reason",
+          "message",
+          "known",
+          "kept",
+          "at"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "agent"
+          },
+          "id": {
+            "$ref": "#/components/schemas/Uuid",
+            "description": "The spawn or stop event's id."
+          },
+          "state": {
+            "type": "string",
+            "x-amesh-open": false
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AgentReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "known": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "kept": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "at": {
+            "$ref": "#/components/schemas/Ms"
+          }
+        }
+      },
+      "AgentReason": {
+        "description": "unknown_project and not_trusted (the folder is not offered; known lists the offer), limit\n(as many launched agents run as the machine allows), launch_failed (Claude Code refused or\nno session appeared; message carries its text), stop_failed; from the hub, launcher_gone (the\nagent came up but its launcher had ended, so it is closed again), not_started (the\ntarget took no launch or close before expiresAt, and it will not happen) and timed_out (taken,\nbut no outcome in time; it may still happen).",
+        "type": "string",
+        "x-amesh-open": true
       },
       "SendRequest": {
         "type": "object",
@@ -496,6 +613,113 @@
           "bypass",
           "prompting"
         ]
+      },
+      "SpawnRequest": {
+        "type": "object",
+        "required": [
+          "epoch",
+          "id",
+          "from",
+          "machine",
+          "project",
+          "name",
+          "model",
+          "brief",
+          "fromMode"
+        ],
+        "properties": {
+          "epoch": {
+            "$ref": "#/components/schemas/Epoch"
+          },
+          "id": {
+            "$ref": "#/components/schemas/Uuid",
+            "description": "Minted by the asking daemon; names the launch everywhere."
+          },
+          "from": {
+            "type": "object",
+            "required": [
+              "session"
+            ],
+            "properties": {
+              "session": {
+                "$ref": "#/components/schemas/SessionKey"
+              }
+            }
+          },
+          "machine": {
+            "$ref": "#/components/schemas/MachineName"
+          },
+          "project": {
+            "type": "string",
+            "minLength": 1,
+            "description": "One of the machine's offered projects; the target decides."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "The agent's name, before address normalisation."
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/\\[\\]-]{0,99}$",
+            "description": "Passed to Claude Code as it is; null leaves the machine's default."
+          },
+          "brief": {
+            "type": "string",
+            "description": "The task, under the rules of SendRequest.text. The hub delivers it as the launcher's first message once the agent registers."
+          },
+          "fromMode": {
+            "description": "The launcher's real class, for the message the brief becomes.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FromMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "MachineName": {
+        "description": "The enrolled machine name.",
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]{0,15}$"
+      },
+      "StopRequest": {
+        "type": "object",
+        "required": [
+          "epoch",
+          "id",
+          "from",
+          "address"
+        ],
+        "properties": {
+          "epoch": {
+            "$ref": "#/components/schemas/Epoch"
+          },
+          "id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "from": {
+            "type": "object",
+            "required": [
+              "session"
+            ],
+            "properties": {
+              "session": {
+                "$ref": "#/components/schemas/SessionKey"
+              }
+            }
+          },
+          "address": {
+            "$ref": "#/components/schemas/AddressInput"
+          }
+        }
       }
     }
   }

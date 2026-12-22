@@ -1,7 +1,7 @@
 import fs from 'fs';
 import type Database from 'better-sqlite3';
 
-import { MESH_PEERS_SCHEMA } from './schema.js';
+import { MESH_SCHEMA } from './schema.js';
 import { log } from '../../log.js';
 import { sessionMailboxDir, sessionMailboxPath } from './paths.js';
 export { inboundDbPath, outboundDbPath, sessionMailboxDir, sessionMailboxPath } from './paths.js';
@@ -185,13 +185,21 @@ export function wrapSqliteInbound(db: Database.Database, nextSequence = () => ne
         thread_id: record.threadId,
       });
     },
-    replaceMeshPeers: (entries) => {
+    replaceMeshPeers: (entries, machines = []) => {
       db.transaction(() => {
         db.prepare('DELETE FROM mesh_peers').run();
         const insert = db.prepare(
           'INSERT INTO mesh_peers (address, kind, machine, project, status, agentGroupId) VALUES (@address, @kind, @machine, @project, @status, @agentGroupId)',
         );
-        for (const entry of entries) insert.run(entry);
+        db.prepare('DELETE FROM mesh_launchers').run();
+        const launcher = db.prepare('INSERT INTO mesh_launchers (address, spawnedBy) VALUES (?, ?)');
+        for (const { spawnedBy, ...entry } of entries) {
+          insert.run(entry);
+          if (spawnedBy) launcher.run(entry.address, spawnedBy);
+        }
+        db.prepare('DELETE FROM mesh_machines').run();
+        const offer = db.prepare('INSERT INTO mesh_machines (name, status, projects) VALUES (?, ?, ?)');
+        for (const machine of machines) offer.run(machine.name, machine.status, JSON.stringify(machine.projects));
       })();
     },
     replaceDestinations: (entries) =>
@@ -536,8 +544,7 @@ export class SqliteAgentMailbox implements AgentMailbox {
     const writableOutbound = () => (outboundWriter ??= openOutboundDbRw(sessionMailboxPath(key, 'outbound')));
     try {
       if (!this.migrated.has(inboundPath)) {
-        if (!inbound.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mesh_peers'").get())
-          inbound.exec(MESH_PEERS_SCHEMA);
+        inbound.exec(MESH_SCHEMA);
         migrateMessagesInTable(inbound);
         const deliveredColumns = inbound.prepare("PRAGMA table_info('delivered')").all();
         if (deliveredColumns.length > 0) migrateDeliveredTable(inbound);

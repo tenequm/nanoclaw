@@ -7,6 +7,7 @@ import {
   createOutboundRecord,
   parseDestinationRecord,
   parseMeshPeerRecord,
+  parseMeshMachineRecord,
   parseSessionRoutingRecord,
   parseStateRecord,
 } from '../model.generated.js';
@@ -317,12 +318,23 @@ function destination(row: DestinationRow): Destination {
   });
 }
 
-export function sqliteGetMeshPeers() {
+export function sqliteGetMeshMachines() {
   return readInbound((db) =>
-    db.query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mesh_peers'").get()
-      ? db.query('SELECT * FROM mesh_peers ORDER BY address').all().map(parseMeshPeerRecord)
+    db.query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mesh_machines'").get()
+      ? db.query('SELECT * FROM mesh_machines ORDER BY name').all().map(parseMeshMachineRecord)
       : [],
   );
+}
+
+export function sqliteGetMeshPeers() {
+  return readInbound((db) => {
+    const has = db.query("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?");
+    if (!has.get('mesh_peers')) return [];
+    const query = has.get('mesh_launchers')
+      ? 'SELECT p.*, l.spawnedBy FROM mesh_peers p LEFT JOIN mesh_launchers l USING (address) ORDER BY address'
+      : 'SELECT * FROM mesh_peers ORDER BY address';
+    return db.query(query).all().map(parseMeshPeerRecord);
+  });
 }
 
 export function sqliteGetAllDestinations(): Destination[] {

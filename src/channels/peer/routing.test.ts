@@ -545,3 +545,167 @@ it('counts both mesh agents through normal delivery, tells each side once, and r
   await send(22);
   expect(await getDb().get('SELECT hops,limited FROM peer_conversations')).toEqual({ hops: 1, limited: 0 });
 });
+
+it('launches from the requesting Telegram chat, handles retries, returns answers there and wakes only for late outcomes', async () => {
+  await import('./index.js');
+  const { requestWake } = await import('../../request-wake.js');
+  const { createMessagingGroup } = await import('../../db/messaging-groups.js');
+  const { reports } = await import('./lifecycle.js');
+  const { getDeliveryAction } = await import('../../delivery.js');
+  const remote = await registerTestMachine('worker');
+  const db = getDb();
+  await db.run("UPDATE peer_machines SET spawn_projects='[]' WHERE id=?", remote.id);
+  const created_at = new Date().toISOString();
+  await createAgentGroup({ id: 'lead', name: 'Lead', folder: 'lead', agent_provider: null, created_at });
+  await createMessagingGroup({
+    id: 'chat',
+    platform_id: 'room',
+    channel_type: 'telegram',
+    name: 'Chat',
+    is_group: 0,
+    unknown_sender_policy: 'strict',
+    created_at,
+  });
+  const session: Session = {
+    id: 'sess-chat',
+    agent_group_id: 'lead',
+    messaging_group_id: 'chat',
+    thread_id: null,
+    agent_provider: null,
+    status: 'active',
+    container_status: 'stopped',
+    last_active: null,
+    created_at,
+  };
+  await createSession(session);
+  initSessionFolder('lead', session.id);
+  const out = new Database(outboundDbPath('lead', session.id));
+  const inbox = new Database(inboundDbPath('lead', session.id));
+  const launch = { action: 'spawn_agent', machine: 'worker', name: 'test', project: 'sample', brief: 'Check tests' };
+  const submit = async (content: object, age = 0) => {
+    const id = randomUUID();
+    out
+      .prepare("INSERT INTO messages_out(id,timestamp,kind,content) VALUES (?,?,'system',?)")
+      .run(id, new Date(Date.now() - age).toISOString(), JSON.stringify(content));
+    await deliverSessionMessages(session);
+    return id;
+  };
+  const result = (id: string) =>
+    inbox.prepare('SELECT kind,trigger,content FROM messages_in WHERE id=?').get('peer-agent-' + id) as {
+      kind: string;
+      trigger: number;
+      content: string;
+    };
+  const report = async (id: string, state: 'starting' | 'stopped', kept: string | null = null) => {
+    const response = await reports(remote.id, {
+      epoch: 1,
+      reports: [{ kind: 'agent', id, state, at: 1, reason: null, message: null, known: [], kept }],
+    });
+    expect(response.results[0].applied).toBe(true);
+  };
+  try {
+    vi.mocked(requestWake).mockClear();
+    const refused = await submit(launch);
+    await drainInbound();
+    const denied = result(refused);
+    expect(denied).toMatchObject({ kind: 'system', trigger: 0 });
+    expect(JSON.parse(denied.content)).toMatchObject({
+      started: false,
+      reason: expect.stringContaining('not a mesh member'),
+    });
+    await setMeshMembership('lead', true);
+    await db.run('UPDATE peer_machines SET last_seen_at=0 WHERE id=?', remote.id);
+    const offline = await submit(launch);
+    await db.run('UPDATE peer_machines SET last_seen_at=? WHERE id=?', Date.now(), remote.id);
+    await getDeliveryAction('spawn_agent')!(launch, session, { id: offline });
+    const stale = await submit(launch, 41000);
+    await drainInbound();
+    expect(JSON.parse(result(offline).content)).toEqual({ started: false, reason: 'worker is offline.', known: [] });
+    expect(result(stale)).toMatchObject({ kind: 'chat', trigger: 1 });
+    expect(JSON.parse(result(stale).content).text).toContain('nothing was started');
+    expect(await db.get("SELECT 1 FROM peer_events WHERE kind='spawn'")).toBeUndefined();
+    vi.mocked(requestWake).mockClear();
+    const id = await submit(launch);
+    await getDeliveryAction('spawn_agent')!(launch, session, { id });
+    const events = async (kind: string) =>
+      (await db.all<{ payload: string }>('SELECT payload FROM peer_events WHERE kind=?', kind)).map((row) =>
+        JSON.parse(row.payload),
+      );
+    const launches = await events('spawn');
+    expect(launches).toMatchObject([{ id, launcher: { name: 'lead-telegram', peer: 'lead' } }]);
+    const launcher = launches[0].launcher;
+    expect(await events('endpoint')).toEqual([]);
+    await report(id, 'starting');
+    const key = '312-12345678';
+    const agent = await registerSession(remote.id, key, {
+      epoch: 1,
+      sessionId: 'task',
+      name: 'test',
+      project: 'sample',
+      nameSource: 'user',
+      status: 'idle',
+      entrypoint: 'cli',
+      claudeCode: 'test',
+      startedAt: 0,
+      spawn: { id, by: 'ignored' },
+    });
+    expect(await events('message')).toMatchObject([
+      { session: key, endpoint: launcher, text: launch.brief, fromMode: 'bypass' },
+    ]);
+    await drainInbound();
+    expect(result(id)).toMatchObject({ trigger: 0, kind: 'system' });
+    expect(JSON.parse(result(id).content)).toMatchObject({ started: true, address: agent.address });
+    expect(requestWake).not.toHaveBeenCalled();
+    await sendRemote(remote.id, {
+      epoch: 1,
+      id: randomUUID(),
+      from: { session: key },
+      to: { endpoint: launcher.id },
+      text: 'Finished',
+      origin: 'unknown',
+      fromMode: 'prompting',
+      hopChain: [],
+      notifyWhenIdle: false,
+      failureNotice: false,
+    });
+    await drainInbound();
+    expect(
+      inbox.prepare("SELECT json_extract(content,'$.text') AS text FROM messages_in WHERE channel_type='peer'").get(),
+    ).toEqual({ text: 'Finished' });
+    vi.mocked(requestWake).mockClear();
+    const close = await submit({ action: 'stop_agent', address: agent.address }, 41000);
+    await report(close, 'starting');
+    await report(close, 'stopped', '/work/sample');
+    await drainInbound();
+    expect(result(close)).toMatchObject({ trigger: 1, kind: 'chat' });
+    expect(JSON.parse(result(close).content)).toEqual({
+      sender: 'system',
+      senderId: 'system',
+      text: agent.address + ' is closed. Its worktree was kept at /work/sample.',
+    });
+    expect(requestWake).toHaveBeenCalledTimes(1);
+    const abandoned = await submit(launch);
+    await report(abandoned, 'starting');
+    await setMeshMembership('lead', false);
+    await registerSession(remote.id, '330-12345678', {
+      epoch: 1,
+      sessionId: 'cleanup',
+      name: 'cleanup',
+      project: 'sample',
+      nameSource: 'user',
+      status: 'idle',
+      entrypoint: 'cli',
+      claudeCode: 'test',
+      startedAt: 0,
+      spawn: { id: abandoned, by: 'ignored' },
+    });
+    expect(await events('message')).toHaveLength(1);
+    expect((await events('stop')).at(-1)).toMatchObject({ session: '330-12345678' });
+    expect(
+      await db.get("SELECT json_extract(result,'$.reason') AS reason FROM peer_operations WHERE id=?", abandoned),
+    ).toEqual({ reason: 'launcher_gone' });
+  } finally {
+    out.close();
+    inbox.close();
+  }
+});

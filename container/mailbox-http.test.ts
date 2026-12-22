@@ -6,6 +6,7 @@
 import fs from 'fs';
 import { touchHeartbeat } from './agent-runner/src/heartbeat.js';
 
+import Database from 'better-sqlite3';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { TEST_DIR } = vi.hoisted(() => ({ TEST_DIR: `/tmp/nanoclaw-mailbox-http-e2e-${process.pid}` }));
@@ -17,6 +18,7 @@ vi.mock('../src/config.js', async () => {
 import { HttpServedAgentMailbox, type MailboxHttpSettings } from '../src/mailbox/http/index.js';
 import { RUNNER_OPS } from '../src/mailbox/http/runner-ops.js';
 import { MAILBOX_HTTP_PROTOCOL as HOST_PROTOCOL } from '../src/mailbox/http/server.js';
+import { sessionMailboxPath } from '../src/mailbox/sqlite/paths.js';
 import { heartbeatPath } from '../src/session-manager.js';
 import {
   HttpAgentMailbox,
@@ -186,16 +188,27 @@ describe('HTTP mailbox transport, host and runner together', () => {
     const runner = await spawnRunner();
     const peer = {
       address: 'review@repo:test',
+      spawnedBy: 'lead',
       kind: 'session' as const,
       machine: 'test',
       project: 'repo',
       status: 'busy' as const,
       agentGroupId: null,
     };
-    await host.session(KEY, (mailbox) => mailbox.replaceMeshPeers([peer]));
+    const machines = [{ name: 'test', status: 'online' as const, projects: ['repo'] }];
+    await host.session(KEY, (mailbox) => mailbox.replaceMeshPeers([peer], machines));
     await runner.run(() => expect(runner.operations.getMeshPeers()).toEqual([peer]));
+    expect(runner.operations.getMeshMachines()).toEqual(machines);
+    const inbound = new Database(sessionMailboxPath(KEY, 'inbound'), { readonly: true });
+    try {
+      // A runner started before launches existed refuses any other column.
+      expect(inbound.prepare('SELECT * FROM mesh_peers').get()).toEqual({ ...peer, spawnedBy: undefined });
+    } finally {
+      inbound.close();
+    }
     await host.session(KEY, (mailbox) => mailbox.replaceMeshPeers([]));
     await runner.run(() => expect(runner.operations.getMeshPeers()).toEqual([]));
+    expect(runner.operations.getMeshMachines()).toEqual([]);
   });
 
   it('reports a failed card delivery to the runner', async () => {

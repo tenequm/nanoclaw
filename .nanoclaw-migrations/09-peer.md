@@ -17,6 +17,14 @@ Replay after section [08](08-app.md) and the HTTP mailbox in section [06](06-mai
 6. Import the CLI resources in `src/cli/resources/index.ts`. All machine and membership commands are host-only. Carry the first-stamp boolean mesh flag through the template extension reader, parser and creator.
 7. In `scripts/local/stack.py`, retain the `nanoclaw-peer` Traefik router for the local chain, using the voice route's host service. Production ingress is configured separately.
 
+## Launching agents (A6)
+
+Use the [wire contract](../src/channels/peer/openapi.yaml) containing `/peer/spawns`, `/peer/stops` and `AgentReport` together with its generated artifacts. The version string alone still names A2. Include `spawn.ts` and the peer module migration for `spawn_projects`, `spawned_by` and `peer_operations`. Keep the deadline sweep, event replay filter and transactional register path together. An ended launched session cannot pass its conversations to a manual resume.
+
+Pass the system row's id and timestamp to delivery handlers in `src/delivery.ts`. Preserve the two membership-checked, unguarded registrations in the peer adapter. Carry the UUID-based tools from the runner's `mcp-tools/agents.ts`, the projects option from `mcp-tools/core.ts` and the Peer messages project instructions. Project `mesh_launchers` and `mesh_machines` through the canonical model, both SQLite schemas, lazy upgrade, destinations and both HTTP snapshot ends. Leave the `mesh_peers` columns and the snapshot's `meshPeers` fields unchanged, because a runner adopted across the upgrade rejects unknown ones. Clear all three tables on removal.
+
+Run the signed route and mailbox tests. Check a lost request and register response, a wrong-machine report, both deadlines, a late real outcome, launcher removal, an inline result without a wake and a late notice in the asking chat. Verify that an older daemon's next hello withdraws the offer.
+
 ## Verify
 
 Run `pnpm check --base origin/main` and the peer routing, CLI and mailbox tests against the replayed source. On a disposable test stack, confirm a network-admitted hello through Caddy, directory refresh and removal in a running agent, and a reply to the originating session. Use test identities for live messages.
