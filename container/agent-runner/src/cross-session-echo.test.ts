@@ -237,7 +237,7 @@ describe('routing (extractRouting)', () => {
     expect(routing.inReplyTo).toBe('m1');
   });
 
-  it('replies to the last waking message in the first row chat, not accumulated context', () => {
+  it("replies to the last waking message in the first waking row's chat, not accumulated context", () => {
     const tg = { platformId: 'telegram:-100', channelType: 'telegram' };
     insertMessage('ctx', 'chat', { sender: 'Bob', text: 'old chatter' }, { seq: 2, trigger: 0, ...tg });
     insertMessage('w1', 'chat', { sender: 'Alice', text: 'first ask' }, { seq: 4, ...tg });
@@ -256,7 +256,7 @@ describe('routing (extractRouting)', () => {
     expect(routing.inReplyTo).toBe('w2');
   });
 
-  it('falls back to the first row when no row in its chat woke the turn', () => {
+  it('falls back to the first row when nothing in the batch woke the turn', () => {
     insertMessage('ctx', 'chat', { sender: 'Bob', text: 'old chatter' }, { seq: 2, trigger: 0, platformId: 'G1' });
 
     expect(extractRouting(getPendingMessages()).inReplyTo).toBe('ctx');

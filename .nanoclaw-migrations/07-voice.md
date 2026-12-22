@@ -358,7 +358,7 @@ item list; S2 equals S in these files. Anchors:
 - `startForCall` (S2:133-136 before the loop, S2:150-157 inside `if (messages.length === 0)`, and
   `startForCall = false;` right after that block): reads
   `process.env.NANOCLAW_WAKE_REASON === 'voice-call' && config.provider.startsIdle === true`.
-- `processQuery`: `let batchIds = initialBatchIds; let adoptsInitialBatch = initialPrompt === '';`
+- Superseded 2026-12-22 by upstream's `turnMessageIds`, do not replay: `processQuery`: `let batchIds = initialBatchIds; let adoptsInitialBatch = initialPrompt === '';`
   with S2's comment (S2:414-418); the follow-up push branch adopts the first pushed batch
   (`if (adoptsInitialBatch) { adoptsInitialBatch = false; batchIds = keptIds; } else markCompleted(keptIds);`,
   U:550); the result branch marks `batchIds` (U:618 `markCompleted(initialBatchIds)`); the `finally`
