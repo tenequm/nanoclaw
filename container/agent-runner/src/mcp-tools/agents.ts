@@ -172,12 +172,12 @@ function meshTool(
 
 export const spawnAgent = meshTool(
   'spawn_agent',
-  'Start a Claude Code, Codex or Antigravity agent in a project on a mesh machine. Each turn sends its final answer back here. Send follow-ups with send_message.',
+  'Start a Claude Code, Codex or Antigravity agent in a project on a mesh machine. Each turn sends its final answer back here. It stays open until stop_agent closes it. Send follow-ups with send_message.',
   launchArgs,
 );
 export const stopAgent = meshTool(
   'stop_agent',
-  'Close a launched agent. Its conversation stays on disk and unsaved work is kept.',
+  'Close a launched agent that nobody needs any more. Its conversation stays on disk and unsaved work is kept.',
   closeArgs,
 );
 registerTools([createAgent, spawnAgent, stopAgent]);
