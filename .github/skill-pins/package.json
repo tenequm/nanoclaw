@@ -31,7 +31,7 @@
     "@livekit/rtc-node": "1.2.3",
     "@microsoft/teams.cli": "3.0.2",
     "@onecli-sh/sdk": "2.2.1",
-    "@openai/codex": "0.169.0",
+    "@openai/codex": "0.177.1",
     "@opencode-ai/sdk": "1.18.25",
     "@playwright/cli": "0.1.23",
     "@resend/chat-sdk-adapter": "0.3.0",
@@ -213,7 +213,7 @@
       ]
     },
     "@openai/codex": {
-      "version": "0.169.0",
+      "version": "0.177.1",
       "sources": [
         ".claude/skills/add-codex/SKILL.md nc:json-merge"
       ]
