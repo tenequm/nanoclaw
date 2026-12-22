@@ -148,6 +148,12 @@ export interface AgentQuery {
   /** Signal that no more input will be sent. */
   end(): void;
 
+  /**
+   * True once the query takes no more input. Optional: without it, a follow-up
+   * that races the close is claimed and waits for the host's claim sweep.
+   */
+  readonly closed?: boolean;
+
   /** Output event stream. */
   events: AsyncIterable<ProviderEvent>;
 
@@ -162,11 +168,9 @@ export type ProviderEvent =
    * `text` is model output; `error` is an optional user-facing provider error
    * (e.g. a billing/quota notice), kept separate from model scratchpad and
    * raw diagnostics. Failures without `error` receive a generic notice.
-   * `queuedTurnCount` is the provider's count of pushed sends still waiting
-   * when the result was produced (undefined when the provider can't say).
-   * Queued sends may coalesce into fewer turns, so 0 means every send the
-   * provider had received by then is answered, even if more prompts were
-   * pushed than results seen.
+   * `answeredInputs` counts the inputs (prompt and pushes, oldest first) this
+   * result answers when it is more than one: a provider that folds pushes
+   * into the running turn reports them here. Absent means one.
    * `stopReason` is the model's stop reason for the turn's final response
    * (e.g. 'end_turn', 'max_tokens'); undefined when the provider can't say.
    * Only an explicit 'end_turn' lets the poll-loop close a still-open
@@ -177,7 +181,7 @@ export type ProviderEvent =
       text: string | null;
       isError?: boolean;
       error?: string;
-      queuedTurnCount?: number;
+      answeredInputs?: number;
       stopReason?: string | null;
     }
   /**

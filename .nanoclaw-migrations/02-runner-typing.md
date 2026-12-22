@@ -285,6 +285,9 @@ Tests: copy S's `index.test.ts`, then:
 ## Commit 4 - Agent-runner fixes
 
 ### 4.1 Coalesced results [MERGE]
+**Superseded 2026-12-22, do not replay:** upstream now counts folded inputs itself (`answeredInputs`,
+read from the result's `user_message_uuids`). Keep only the two coalescing tests, reporting
+`answeredInputs: 2`.
 **Intent:** the SDK can fold queued sends into one turn (`result.queued_turn_count`, documented as "Queued sends may coalesce into fewer turns"). U assumes one result per push, so a leftover queued route answers the next push. A probe on U showed a task folded into a chat turn sending the next chat answer to `task_log` as `[undelivered -> ...]`.
 **Files:** `runner:providers/types.ts`, `runner:providers/claude.ts`, `runner:poll-loop.ts`, `runner:poll-loop.turn-state.test.ts`.
 **How to apply on U:**
@@ -477,7 +480,7 @@ if (import.meta.main) {
   - `runner:mcp-tools/index.ts` trailing `import './canvas.js'; import './rooms.js';` are not replayed.
   - `runner:mcp-tools/server.extend.test.ts` (the `fixture_purpose` rename) exists only because `rooms.ts` extends `create_agent` in the same process. Keep U's version, which already expects `template`.
 - **Commit 12 (voice):**
-  - `runner:poll-loop.ts`: `startForCall` in `runPollLoop`; the `runQuery` extraction; `adoptsInitialBatch` / `batchIds` in `processQuery` (`markCompleted(batchIds)` in the result branch, and `if (batchIds !== initialBatchIds) markCompleted(batchIds);` in `finally` before `enterIdle()`).
+  - `runner:poll-loop.ts`: `startForCall` in `runPollLoop`; the `runQuery` extraction; `adoptsInitialBatch` / `batchIds` in `processQuery` (`markCompleted(batchIds)` in the result branch, and `if (batchIds !== initialBatchIds) markCompleted(batchIds);` in `finally` before `enterIdle()`). Superseded 2026-12-22: upstream's `turnMessageIds` does the `adoptsInitialBatch` / `batchIds` part.
   - ADAPT: S's `runQuery` copies the old catch. Keep U's `log(\`Query error: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}\`)` (U:283, from #4118).
   - `startsIdle` in `runner:providers/types.ts`, `runner:providers/claude.ts` and `runner:providers/mock.ts`; `if (input.prompt) stream.push(input.prompt);` in claude.ts; the mock's idle start.
   - tests `runner:providers/claude.idle-start.test.ts` and the `poll loop - started ahead of a voice call` block in `runner:integration.test.ts`.

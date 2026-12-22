@@ -178,15 +178,18 @@ export interface RoutingContext {
   taskRun: boolean;
   /** Every non-echo row that woke this turn is a failure notice. */
   failureNoticeWake?: boolean;
+  /** The provider ran the admin command that woke this turn itself (/compact): an empty result is normal. */
+  nativeCommandWake?: boolean;
 }
 
 /**
  * Extract routing context from a batch of messages.
- * Uses the first non-echo message's routing fields — a cross-session echo
- * row must never decide where the reply goes (its routing is NULL by
- * contract, but even a malformed row with routing set is skipped). Falls
- * back to the plain first row if the batch is somehow all echo (shouldn't
- * happen — echo rows never trigger). A batch that opens with a failure
+ * Uses the routing fields of the first non-echo message that woke the turn:
+ * accumulated context (trigger=0) rides along but never routes, and a
+ * cross-session echo row must never decide where the reply goes (its routing
+ * is NULL by contract, but even a malformed row with routing set is skipped).
+ * Falls back to the first non-echo row, then the plain first row, if nothing
+ * in the batch woke the turn. A batch that opens with a failure
  * notice routes by its first real waking message instead, so a failure
  * answers the requester, not the agent that failed. The default reply
  * target is the last waking message in that chat, not old ambient context.
@@ -194,8 +197,9 @@ export interface RoutingContext {
 export function extractRouting(messages: MessageInRow[]): RoutingContext {
   const nonEcho = messages.filter((m) => !isSessionEcho(m));
   const waking = nonEcho.filter((m) => m.trigger !== 0);
-  const preferred = nonEcho[0] && isFailureNotice(nonEcho[0]) ? waking.find((m) => !isFailureNotice(m)) : undefined;
-  const first = preferred ?? nonEcho[0] ?? messages[0];
+  // Reply where the turn was woken: accumulated context rides along but
+  // never routes, and a failure notice yields to a real message.
+  const first = waking.find((m) => !isFailureNotice(m)) ?? waking[0] ?? nonEcho[0] ?? messages[0];
   const answered = waking
     .filter(
       (m) =>
@@ -215,6 +219,8 @@ export function extractRouting(messages: MessageInRow[]): RoutingContext {
     taskRun: messages.some((m) => m.kind === 'task') && messages.every((m) => m.kind === 'task' || isSessionEcho(m)),
     // Accumulated trigger=0 context rides along but did not wake the turn.
     failureNoticeWake: waking.length > 0 && waking.every(isFailureNotice),
+    // Set by the poll loop. False here, so a later turn never keeps an earlier command's flag.
+    nativeCommandWake: false,
   };
 }
 

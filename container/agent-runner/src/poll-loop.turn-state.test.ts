@@ -96,7 +96,7 @@ class HoldingProvider extends MockProvider {
 /**
  * Mirrors the SDK coalescing queued sends: a follow-up pushed mid-turn is
  * folded into the running turn, so two prompts produce ONE result, which
- * reports queued_turn_count 0.
+ * reports both as answered.
  */
 class CoalescingProvider extends MockProvider {
   release: () => void = () => {};
@@ -113,7 +113,7 @@ class CoalescingProvider extends MockProvider {
         await gate;
         pending.length = 0;
         yield { type: 'text', text: '<message to="slack-test">answered both</message>' };
-        yield { type: 'result', text: '<message to="slack-test">answered both</message>', queuedTurnCount: 0 };
+        yield { type: 'result', text: '<message to="slack-test">answered both</message>', answeredInputs: 2 };
         while (!aborted) {
           await new Promise<void>((r) => (waiting = r));
           waiting = null;
@@ -234,14 +234,14 @@ describe('runner turn state', () => {
             .run(JSON.stringify({ prompt: 'scheduled check' }));
           await waitFor(() => pushed.length === 1, 3000);
           yield { type: 'text', text: block('answer A') };
-          yield { type: 'result', text: block('answer A'), queuedTurnCount: 0 };
+          yield { type: 'result', text: block('answer A'), answeredInputs: 2 };
           expect(readTurn()).toBe('idle');
 
           insertMessage('m-c', 'third question', 'thread-C');
           await waitFor(() => pushed.length === 2, 3000);
           expect(readTurn()).toBe('working');
           yield { type: 'text', text: block('answer C') };
-          yield { type: 'result', text: block('answer C'), queuedTurnCount: 0 };
+          yield { type: 'result', text: block('answer C') };
         },
       },
     };

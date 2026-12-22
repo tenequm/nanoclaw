@@ -97,6 +97,70 @@ it.each(['app', 'telegram'])('sends the admin compact command raw to Claude from
   }
 });
 
+describe('no-answer nudge after a slash command', () => {
+  const nudged = (prompts: string[]) => prompts.map((p) => p.includes('ended without a reply'));
+
+  /** Prompts the provider got, every one of them answered with an empty result. */
+  async function promptsFrom(insert: () => void, drive: (prompts: string[]) => Promise<void>): Promise<string[]> {
+    const prompts: string[] = [];
+    const provider = new MockProvider({}, (input) => {
+      prompts.push(input);
+      return '';
+    });
+    insert();
+    const controller = new AbortController();
+    const loop = runPollLoop({
+      provider,
+      providerName: 'claude',
+      providerContract: claudeRuntimeContract,
+      cwd: '/tmp',
+      signal: controller.signal,
+    });
+    try {
+      await drive(prompts);
+    } finally {
+      controller.abort();
+      await loop;
+    }
+    return prompts;
+  }
+
+  it('skips a command Claude runs itself, and still nudges the turn after it', async () => {
+    const prompts = await promptsFrom(
+      () => insertChat('m-compact', '/compact'),
+      async (seen) => {
+        await waitFor(() => seen.length === 1, 3000);
+        insertChat('m-next', 'what is left?');
+        await waitFor(() => seen.length === 3, 3000);
+      },
+    );
+    expect(prompts[0]).toBe('/compact');
+    expect(prompts[1]).toContain('what is left?');
+    expect(nudged(prompts)).toEqual([false, false, true]);
+  });
+
+  it.each([
+    ['a passthrough command, which is a model turn', () => insertChat('m-skill', '/myskill')],
+    [
+      'a real message beside the command',
+      () => {
+        insertChat('m-compact', '/compact');
+        insertChat('m-next', 'what is left?');
+      },
+    ],
+    [
+      'a command behind context, which reaches the model as text',
+      () => {
+        insertChat('m-context', 'old chatter', 0);
+        insertChat('m-compact', '/compact');
+      },
+    ],
+  ])('still nudges %s', async (_label, insert) => {
+    const prompts = await promptsFrom(insert, (seen) => waitFor(() => seen.length === 2, 3000));
+    expect(nudged(prompts)).toEqual([false, true]);
+  });
+});
+
 describe('poll loop — suffixed /clear', () => {
   it('clears on /clear@botname', async () => {
     insertChat('m-clear', '/clear@somebot');
@@ -131,13 +195,13 @@ describe('poll loop — suffixed /clear', () => {
   });
 });
 
-function insertChat(id: string, text: string): void {
+function insertChat(id: string, text: string, trigger = 1): void {
   getInboundDb()
     .prepare(
-      `INSERT INTO messages_in (id, kind, timestamp, status, platform_id, channel_type, content)
-       VALUES (?, 'chat', datetime('now'), 'pending', 'chan-1', 'telegram', ?)`,
+      `INSERT INTO messages_in (id, seq, kind, timestamp, status, trigger, platform_id, channel_type, content)
+       VALUES (?, (SELECT COALESCE(MAX(seq), 0) + 2 FROM messages_in), 'chat', datetime('now'), 'pending', ?, 'chan-1', 'telegram', ?)`,
     )
-    .run(id, JSON.stringify({ text }));
+    .run(id, trigger, JSON.stringify({ text }));
 }
 
 async function runPollLoopWithTimeout(provider: MockProvider, signal: AbortSignal, timeoutMs: number): Promise<void> {

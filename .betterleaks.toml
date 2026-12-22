@@ -22,9 +22,9 @@ filter = '''
   && matchesAny(finding.match, [`MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgcHxq9X9L26iCQrkR`])
 ) || (
   // Upstream fixtures that pre-commit scans when an upstream merge is staged: OneCLI's
-  // public compose default password and a made-up Slack token in a test.
+  // public compose default password, and a made-up Slack token and Teams passwords in tests.
   finding.rule_id in ["generic-password", "curl-auth-header"]
-  && matchesAny(attributes.path ?? "", [`^(?:\./)?\.claude/skills/add-onecli/scripts/postgres-password(?:\.test)?\.ts$`, `^(?:\./)?setup/slack-worker\.test\.ts$`])
+  && matchesAny(attributes.path ?? "", [`^(?:\./)?\.claude/skills/add-onecli/scripts/postgres-password(?:\.test)?\.ts$`, `^(?:\./)?setup/(?:slack-worker|verify-slack)\.test\.ts$`, `^(?:\./)?src/channels/thread-not-found\.test\.ts$`])
 )
 '''
 
