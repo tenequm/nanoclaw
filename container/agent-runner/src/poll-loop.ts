@@ -261,6 +261,13 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
     // Routed from the messages the turn answers: a command or a task its
     // script skipped never sets the thread.
     const routing = extractRouting(keep);
+    // The provider only dispatches a command that opens the prompt. A real
+    // message beside it still expects an answer.
+    const isNativeAdmin = (m: MessageInRow): boolean =>
+      nativeSlashCommands &&
+      (m.kind === 'chat' || m.kind === 'chat-sdk') &&
+      categorizeMessage(m, config.providerName).category === 'admin';
+    routing.nativeCommandWake = isNativeAdmin(keep[0]) && keep.every((m) => m.trigger === 0 || isNativeAdmin(m));
 
     // Format messages: passthrough commands get raw text (only if the
     // provider natively handles slash commands), others get XML.
@@ -668,13 +675,15 @@ export async function processQuery(
         }
         // An empty result with nothing sent leaves the chat silent, so give one
         // nudge that asks only for the answer. Task runs keep their log-only
-        // result; a turn woken only by a failure notice may need none. With a
+        // result; a turn woken only by a failure notice or by a command the
+        // provider runs itself (/compact) may need none. With a
         // follow-up queued, a retry could not say which message it answers.
         const needsAnswerNudge = (): boolean =>
           answering &&
           !query.closed &&
           !routing.taskRun &&
           !routing.failureNoticeWake &&
+          !routing.nativeCommandWake &&
           !unwrappedNudged &&
           queuedTurns.length === 0 &&
           midTurnReplied === 0 &&

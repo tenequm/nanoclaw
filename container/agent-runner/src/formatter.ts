@@ -178,6 +178,8 @@ export interface RoutingContext {
   taskRun: boolean;
   /** Every non-echo row that woke this turn is a failure notice. */
   failureNoticeWake?: boolean;
+  /** The provider ran the admin command that woke this turn itself (/compact): an empty result is normal. */
+  nativeCommandWake?: boolean;
 }
 
 /**
@@ -217,6 +219,8 @@ export function extractRouting(messages: MessageInRow[]): RoutingContext {
     taskRun: messages.some((m) => m.kind === 'task') && messages.every((m) => m.kind === 'task' || isSessionEcho(m)),
     // Accumulated trigger=0 context rides along but did not wake the turn.
     failureNoticeWake: waking.length > 0 && waking.every(isFailureNotice),
+    // Set by the poll loop. False here, so a later turn never keeps an earlier command's flag.
+    nativeCommandWake: false,
   };
 }
 
