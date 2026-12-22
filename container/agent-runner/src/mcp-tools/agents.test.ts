@@ -66,6 +66,8 @@ it('does not claim a pending launch was refused after 45 seconds', async () => {
   const clock = spyOn(Date, 'now');
   try {
     const pending = spawnAgent.handler({ project: 'sample', machine: 'worker', name: 'test', brief: 'Check tests' });
+    // The wait starts once the row is written.
+    await Bun.sleep(20);
     clock.mockReturnValue(Date.now() + 45001);
     const answer = await pending;
     expect(JSON.parse(String(answer.content[0].text))).toEqual({

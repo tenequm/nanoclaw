@@ -1,8 +1,8 @@
-import { agentReport, sweepOperations } from './spawn.js';
 import { randomUUID } from 'node:crypto';
 import { log } from '../../log.js';
 import { getDb } from '../../db/connection.js';
 import { appendEvent, announceEndpoint, type MessageRow } from './routing.js';
+import { agentReport, sweepOperations } from './spawn.js';
 import { checkEpoch, fail, limits, meshChanged, remoteById, remoteSession, streamRevision } from './store.js';
 import type { DeliveryState, HeartbeatRequest, ReportsRequest, ReportsResponse, SendResponse } from './types.js';
 

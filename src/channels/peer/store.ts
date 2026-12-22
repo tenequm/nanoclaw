@@ -539,13 +539,16 @@ export async function listPeers(): Promise<ListedPeer[]> {
     ...sessions.map(({ spawnedBy, ...peer }) => (spawnedBy ? { ...peer, spawnedBy } : peer)),
   ].sort((a, b) => a.address.localeCompare(b.address));
 }
+export function isOnline(lastSeenAt: number | null) {
+  return lastSeenAt !== null && lastSeenAt > Date.now() - limits.offlineAfterMs;
+}
 export async function machineOffers() {
   const rows = await getDb().all<{ name: string; last_seen_at: number; spawn_projects: string }>(
     'SELECT name,last_seen_at,spawn_projects FROM peer_machines WHERE revoked_at IS NULL AND spawn_projects IS NOT NULL ORDER BY name',
   );
   return rows.map((row) => ({
     name: row.name,
-    status: row.last_seen_at > Date.now() - limits.offlineAfterMs ? ('online' as const) : ('offline' as const),
+    status: isOnline(row.last_seen_at) ? ('online' as const) : ('offline' as const),
     projects: JSON.parse(row.spawn_projects) as string[],
   }));
 }

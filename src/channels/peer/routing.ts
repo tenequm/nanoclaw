@@ -12,6 +12,7 @@ import { basename } from 'node:path';
 import { requestWake } from '../../request-wake.js';
 import { consumeRateLimit } from '../../modules/device-auth/rate-limit.js';
 import type { Session } from '../../types.js';
+import type { ToolOutcome } from './spawn.js';
 import {
   PeerError,
   agentStatus,
@@ -198,25 +199,24 @@ export async function announceEndpoint(id: string) {
 }
 async function endpoint(source: Actor, receiver: RemoteSession, stopped: boolean): Promise<EndpointRef> {
   const db = getDb();
-  let row;
   if (stopped) {
     // A full conversation already has its relays from the accepted sends, including after a key takeover.
-    row = await db.get<{ id: string }>(
+    const row = await db.get<{ id: string }>(
       'SELECT id FROM peer_endpoints WHERE machine_id=? AND actor=?',
       receiver.machine_id,
       source.id,
     );
     if (!row) throw new Error('Missing endpoint for a conversation at its hop limit');
-  } else {
-    row = await mintEndpoint(source, receiver.machine_id);
-    await db.run(
-      'INSERT INTO peer_parties(endpoint_id,session_id) VALUES (?,?) ON CONFLICT DO NOTHING',
-      row!.id,
-      receiver.id,
-    );
-    await announceEndpoint(row!.id);
+    return endpointRef(source, row.id);
   }
-  return endpointRef(source, row!.id);
+  const ref = await mintEndpoint(source, receiver.machine_id);
+  await db.run(
+    'INSERT INTO peer_parties(endpoint_id,session_id) VALUES (?,?) ON CONFLICT DO NOTHING',
+    ref.id,
+    receiver.id,
+  );
+  await announceEndpoint(ref.id);
+  return ref;
 }
 export async function mintEndpoint(source: Actor, machineId: string) {
   const db = getDb();
@@ -230,7 +230,7 @@ export async function mintEndpoint(source: Actor, machineId: string) {
   );
   return endpointRef(source, row!.id);
 }
-function endpointRef(source: Actor, id: string) {
+function endpointRef(source: Actor, id: string): EndpointRef {
   return {
     id,
     peer: source.address,
@@ -507,11 +507,12 @@ async function deliverInbound() {
       }>('SELECT * FROM peer_inbound WHERE id=?', id);
       if (!job) return;
       const session = await getSession(job.hub_session);
-      const outcome = job.channel === 'agent-result' ? JSON.parse(job.content) : null;
-      const inline = outcome && Date.now() < outcome.waitUntil;
+      const outcome: ToolOutcome | null = job.channel === 'agent-result' ? JSON.parse(job.content) : null;
+      const inline = outcome !== null && Date.now() < outcome.waitUntil;
       let failure: string | null = null;
       if (!session || session.status !== 'active') failure = 'route_failed';
-      else if (!(await db.get('SELECT 1 FROM mesh_members WHERE agent_group_id=?', session.agent_group_id)))
+      // A refusal can answer a group outside the mesh, so an outcome needs no membership.
+      else if (!outcome && !(await db.get('SELECT 1 FROM mesh_members WHERE agent_group_id=?', session.agent_group_id)))
         failure = 'not_member';
       else {
         try {
@@ -520,16 +521,16 @@ async function deliverInbound() {
             kind: inline ? 'system' : 'chat',
             trigger: !inline,
             timestamp: new Date(job.created_at).toISOString(),
-            platformId: outcome ? null : job.remote_id,
-            channelType: outcome ? null : job.channel,
+            platformId: outcome ? session.agent_group_id : job.remote_id,
+            channelType: outcome ? 'agent' : job.channel,
             content: outcome
-              ? JSON.stringify(inline ? outcome.result : { sender: 'system', text: outcome.notice })
+              ? JSON.stringify(inline ? outcome.result : { sender: 'system', senderId: 'system', text: outcome.notice })
               : job.content,
           });
         } catch (error) {
           if (!isUniqueViolation(error)) {
-            if (outcome) {
-              log.warn('Peer tool result deferred to next sweep', { jobId: job.id });
+            if (outcome && Date.now() < job.created_at + limits.queueTtlMs) {
+              log.warn('Peer tool result deferred to next sweep', { jobId: job.id, err: error });
               return;
             }
             failure = 'route_failed';
@@ -556,12 +557,12 @@ function hopLimitError(result: SendResponse) {
     hop: result.message.hop,
   });
 }
-export async function chargeSend(machineId: string) {
-  const rate = await consumeRateLimit('peer-send:' + machineId, limits.machineRate.limit, limits.machineRate.windowMs);
+export async function chargeSend(scope: string) {
+  const rate = await consumeRateLimit('peer-send:' + scope, limits.machineRate.limit, limits.machineRate.windowMs);
   if (!rate.allowed)
     return new PeerError(429, {
       error: 'rate_limited',
-      message: 'Machine send limit reached.',
+      message: 'Send limit reached.',
       retryAfter: rate.retryAfter,
     });
 }

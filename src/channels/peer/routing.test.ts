@@ -605,13 +605,26 @@ it('launches from the requesting Telegram chat, handles retries, returns answers
   };
   try {
     vi.mocked(requestWake).mockClear();
-    const denied = result(await submit(launch));
+    const refused = await submit(launch);
+    await drainInbound();
+    const denied = result(refused);
     expect(denied).toMatchObject({ kind: 'system', trigger: 0 });
     expect(JSON.parse(denied.content)).toMatchObject({
       started: false,
       reason: expect.stringContaining('not a mesh member'),
     });
     await setMeshMembership('lead', true);
+    await db.run('UPDATE peer_machines SET last_seen_at=0 WHERE id=?', remote.id);
+    const offline = await submit(launch);
+    await db.run('UPDATE peer_machines SET last_seen_at=? WHERE id=?', Date.now(), remote.id);
+    await getDeliveryAction('spawn_agent')!(launch, session, { id: offline });
+    const stale = await submit(launch, 41000);
+    await drainInbound();
+    expect(JSON.parse(result(offline).content)).toEqual({ started: false, reason: 'worker is offline.', known: [] });
+    expect(result(stale)).toMatchObject({ kind: 'chat', trigger: 1 });
+    expect(JSON.parse(result(stale).content).text).toContain('nothing was started');
+    expect(await db.get("SELECT 1 FROM peer_events WHERE kind='spawn'")).toBeUndefined();
+    vi.mocked(requestWake).mockClear();
     const id = await submit(launch);
     await getDeliveryAction('spawn_agent')!(launch, session, { id });
     const events = async (kind: string) =>
@@ -657,16 +670,17 @@ it('launches from the requesting Telegram chat, handles retries, returns answers
     });
     await drainInbound();
     expect(
-      inbox.prepare("SELECT json_extract(content,'$.text') AS text FROM messages_in WHERE kind='chat'").get(),
+      inbox.prepare("SELECT json_extract(content,'$.text') AS text FROM messages_in WHERE channel_type='peer'").get(),
     ).toEqual({ text: 'Finished' });
     vi.mocked(requestWake).mockClear();
-    const close = await submit({ action: 'stop_agent', address: agent.address }, 46000);
+    const close = await submit({ action: 'stop_agent', address: agent.address }, 41000);
     await report(close, 'starting');
     await report(close, 'stopped', '/work/sample');
     await drainInbound();
     expect(result(close)).toMatchObject({ trigger: 1, kind: 'chat' });
     expect(JSON.parse(result(close).content)).toEqual({
       sender: 'system',
+      senderId: 'system',
       text: agent.address + ' is closed. Its worktree was kept at /work/sample.',
     });
     expect(requestWake).toHaveBeenCalledTimes(1);

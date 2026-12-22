@@ -925,6 +925,31 @@ it('registers after launcher exit, sends one cleanup stop and never delivers the
   expect(await spawn()).toMatchObject({ result: { reason: 'launcher_gone' } });
 });
 
+it('hands a pending launch to the resumed launcher', async () => {
+  const { spawn, report, request, events, asker, register } = await fleet();
+  await asker.putSession(asker.key, { sessionId: 'asking' });
+  await spawn();
+  await report(request.id);
+  await asker.call('POST', '/peer/sessions/' + asker.key + '/end', { epoch: 1, reason: 'exited' });
+  const resumed = '43-1234abcd';
+  await asker.putSession(resumed, { sessionId: 'asking' });
+  await register();
+  expect((await events()).filter((e) => e.kind === 'message')).toMatchObject([{ text: request.brief }]);
+  expect((await events(asker)).filter((e) => e.kind === 'agent')).toMatchObject([
+    { id: request.id, session: resumed, state: 'started' },
+  ]);
+});
+
+it('answers a repeated launch under an old epoch and ignores unknown report states', async () => {
+  const { spawn, report, request, host } = await fleet();
+  await spawn();
+  expect(await spawn({ epoch: 9 })).toMatchObject({ result: { state: 'pending' } });
+  await report(request.id);
+  const later = { reason: 'launch_failed', message: 'Later state.' };
+  expect(await report(request.id, 'paused', host, later)).toMatchObject({ applied: false });
+  expect(await spawn()).toMatchObject({ result: { state: 'pending' } });
+});
+
 it('keeps same-name launches distinct, passes project decisions through and records local agents', async () => {
   const { spawn, report, request, events, register, host, stop } = await fleet();
   const other = randomUUID();

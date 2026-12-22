@@ -43,14 +43,8 @@ export const createAgent: McpToolDefinition = {
     inputSchema: {
       type: 'object' as const,
       properties: {
-        name: {
-          type: 'string',
-          description: 'Human-readable name (also becomes your destination name for this agent)',
-        },
-        instructions: {
-          type: 'string',
-          description: 'CLAUDE.md content for the new agent (personality, role, instructions)',
-        },
+        name: { type: 'string', description: 'Human-readable name (also becomes your destination name for this agent)' },
+        instructions: { type: 'string', description: 'CLAUDE.md content for the new agent (personality, role, instructions)' },
         template: {
           type: 'string',
           description:
@@ -82,6 +76,9 @@ export const createAgent: McpToolDefinition = {
   },
 };
 
+// The host stops writing inline results 40 s after the row (TOOL_READS_WITHIN_MS in src/channels/peer/spawn.ts).
+const WAIT_MS = 45000;
+
 const launchArgs = z.object({
   machine: z.string().min(1).max(16).describe('Machine from list_peers.'),
   project: z.string().min(1).max(100).describe('Project folder from list_peers with projects enabled.'),
@@ -107,8 +104,8 @@ function meshTool(
       const parsed = schema.safeParse(args);
       if (!parsed.success) return err('Invalid ' + parsed.error.issues[0].path.join('.'));
       const id = randomUUID();
-      const deadline = Date.now() + 45000;
       await writeMessageOut({ id, kind: 'system', content: JSON.stringify({ action: name, ...parsed.data }) });
+      const deadline = Date.now() + WAIT_MS;
       for (;;) {
         const row = getMessageIn('peer-agent-' + id);
         if (row?.kind === 'system') {

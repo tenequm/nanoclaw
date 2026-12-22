@@ -3,9 +3,6 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { z } from 'zod';
 import { registerDeliveryAction } from '../../delivery.js';
 import { unguarded } from '../../guard/index.js';
-import { writeSessionMessage } from '../../session-manager.js';
-import { requestWake } from '../../request-wake.js';
-import { isUniqueViolation } from '../../db/errors.js';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import requests from './requests.json' with { type: 'json' };
 import type { ChannelAdapter, ChannelDefaults } from '../adapter.js';
@@ -24,7 +21,6 @@ import {
   getMachine,
   limits,
   listPeers,
-  isMeshMember,
   machineOffers,
   meshChanged,
   PeerError,
@@ -38,7 +34,7 @@ import { agentMode, drainInbound, routeAgentPeer, sendRemote } from './routing.j
 import { endRemote, heartbeat, reports, resetHops, sweepPeers } from './lifecycle.js';
 import { closeStreams, currentStream, liveEpoch, openStream } from './stream.js';
 import type { HelloRequest, PeerSchemas } from './types.js';
-import { requestOperation } from './spawn.js';
+import { refuseTool, requestOperation } from './spawn.js';
 import './agent-docs.js';
 
 const ajv = new Ajv2020({ strict: false, validateFormats: false }).addSchema(requests, 'peer');
@@ -178,30 +174,15 @@ export async function dispatchPeer(req: IncomingMessage, res: ServerResponse, po
       return json(res, 200, await heartbeat(machine.id, decode('HeartbeatRequest', body)));
     if (path === '/peer/reports' && method === 'POST')
       return json(res, 200, await reports(machine.id, decode('ReportsRequest', body)));
-    if (method === 'POST' && (path === '/peer/spawns' || path === '/peer/stops')) {
-      if (path === '/peer/spawns') {
-        const {
-          epoch,
-          from,
-          id,
-          machine: target,
-          project,
-          name,
-          model,
-          brief,
-          fromMode,
-        } = decode('SpawnRequest', body);
-        return json(res, 200, {
-          result: await requestOperation(
-            { id, machine: target, project, name, model, brief, fromMode },
-            { machineId: machine.id, epoch, key: from.session },
-          ),
-        });
-      }
+    if (path === '/peer/spawns' && method === 'POST') {
+      const { epoch, from, ...launch } = decode('SpawnRequest', body);
+      const caller = { machineId: machine.id, epoch, key: from.session };
+      return json(res, 200, { result: await requestOperation(launch, caller) });
+    }
+    if (path === '/peer/stops' && method === 'POST') {
       const { epoch, from, id, address } = decode('StopRequest', body);
-      return json(res, 200, {
-        result: await requestOperation({ id, address }, { machineId: machine.id, epoch, key: from.session }),
-      });
+      const caller = { machineId: machine.id, epoch, key: from.session };
+      return json(res, 200, { result: await requestOperation({ id, address }, caller) });
     }
     if (path === '/peer/messages' && method === 'POST') {
       return json(res, 200, await sendRemote(machine.id, decode('SendRequest', body)));
@@ -327,48 +308,23 @@ for (const action of ['spawn_agent', 'stop_agent'] as const) {
   registerDeliveryAction(
     action,
     async (content, session, outbound) => {
-      if (!outbound) return;
+      if (!outbound) throw new Error(action + ' needs its outbound row');
       const { id, timestamp } = outbound;
-      const waitUntil = (timestamp ? Date.parse(timestamp) : Date.now()) + 45000;
+      const caller = { sessionId: session.id, askedAt: timestamp ? Date.parse(timestamp) : Date.now() };
+      const args = (action === 'spawn_agent' ? launchArgs : closeArgs).safeParse(content);
+      // The runner checks both before it writes the row.
+      if (!args.success || !ajv.validate('peer#/components/schemas/Uuid', id))
+        throw new Error('Invalid ' + action + ' request');
+      const fields = args.data;
+      const input =
+        'brief' in fields
+          ? { ...fields, id, model: fields.model ?? null, fromMode: await agentMode(session) }
+          : { ...fields, id };
       try {
-        if (!(await isMeshMember(session.agent_group_id))) fail(403, 'not_member', 'This group is not a mesh member.');
-        const args = (action === 'spawn_agent' ? launchArgs : closeArgs).safeParse(content);
-        if (!args.success || !ajv.validate('peer#/components/schemas/Uuid', id))
-          fail(400, 'bad_request', 'Invalid ' + action + ' request.');
-        const fields = args.data;
-        const input =
-          'brief' in fields
-            ? { ...fields, id, model: fields.model ?? null, fromMode: await agentMode(session) }
-            : { ...fields, id };
-        await requestOperation(input, { sessionId: session.id, waitUntil });
+        await requestOperation(input, caller);
       } catch (error) {
         if (!(error instanceof PeerError)) throw error;
-        const known = ['machine_not_found', 'spawn_unsupported'].includes(error.body.error)
-          ? (await machineOffers()).map((m) => m.name)
-          : [];
-        const result =
-          action === 'spawn_agent'
-            ? { started: false, reason: error.message, known }
-            : { stopped: false, reason: error.message };
-        const late = Date.now() >= waitUntil;
-        const description =
-          action === 'spawn_agent'
-            ? 'launching ' + content.name + ' on ' + content.machine
-            : 'closing ' + content.address;
-        try {
-          await writeSessionMessage(session.agent_group_id, session.id, {
-            id: 'peer-agent-' + id,
-            kind: late ? 'chat' : 'system',
-            trigger: late,
-            timestamp: new Date().toISOString(),
-            content: JSON.stringify(
-              late ? { sender: 'system', text: description + ' failed: ' + error.message } : result,
-            ),
-          });
-          if (late) await requestWake(session, 'inbound-message');
-        } catch (writeError) {
-          if (!isUniqueViolation(writeError)) throw writeError;
-        }
+        await refuseTool(input, caller, error);
       }
     },
     unguarded('Every mesh member may launch and close agents without approval. Membership is checked on the host.'),

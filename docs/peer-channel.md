@@ -56,13 +56,13 @@ Call `spawn_agent` with a plain text brief of at most 32,768 UTF-8 bytes. The br
 
 The brief arrives as a peer message. Each turn's final answer goes to the launching conversation, including turns started by another member. Use the returned address with `send_message` for follow-ups. A launched peer has `spawned_by` in the `list_peers` result and `spawnedBy` on the wire. It stays listed while idle. Use `stop_agent({"address":"review@sample:worker"})` to close it. Check `kept` for a worktree the machine retained. Owner-started sessions cannot be closed this way.
 
-The tools wait up to 45 seconds. If a request is still pending, wait for the outcome in the same chat. Repeating the tool call creates another request. A refusal includes a reason, and a launch can also return known machines or projects.
+The tools wait up to 45 seconds. An outcome that comes more than 40 seconds after the call arrives as a notice in the same chat. Repeating the tool call creates another request. A refusal includes a reason, and a launch can also return known machines or projects. The host refuses a launch it picks up more than 40 seconds after the call, for example after a restart. If the tool call is interrupted, an outcome from its first 40 seconds is not repeated in the chat, so check `list_peers`.
 
 ### Hub protocol
 
 The hub advertises `spawn` in both hello responses. The latest signed hello replaces the machine's capability and offer. A heartbeat can update its projects. Signed `GET /peer/peers` includes all offering machines even with a peer filter. An empty project list can mean the machine still hosts agents after its launch root was removed.
 
-Signed `POST /peer/spawns` and `POST /peer/stops` return the current result. Retry with the same UUID and arguments. New requests share the message rate limit. Offline or unsupported machines get no work. Only the target can take the logged event with an applied `starting` report. The hub gives it 40 seconds from creation to do so and 120 seconds from creation to finish. A missed first deadline means `not_started`. A later outcome can replace `timed_out`. The hub skips final requests on replay and logs the outcome as an `agent` event for a requesting daemon.
+Signed `POST /peer/spawns` and `POST /peer/stops` return the current result. Retry with the same UUID and arguments. A daemon's new requests share its message rate limit. An agent's requests are limited per chat session. Offline or unsupported machines get no work. Only the target can take the logged event with an applied `starting` report. The hub gives it 40 seconds from creation to do so and 120 seconds from creation to finish. A missed first deadline means `not_started`. A later outcome can replace `timed_out`. The hub skips final requests on replay and logs the outcome as an `agent` event for a requesting daemon.
 
 Registration completes a launch and queues the brief once on the launcher's endpoint. If the launcher has left, the hub registers the agent, reports `launcher_gone` and asks the target to close it. A same-machine launch only registers its launcher attribution with the hub.
 
