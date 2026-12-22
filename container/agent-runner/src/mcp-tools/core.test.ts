@@ -496,7 +496,7 @@ it('asks a peer by text without waiting or posting in the bound human chat', asy
   ]);
 });
 
-it('includes launchers and only lists projects on request', async () => {
+it('includes launchers and clients and only lists projects on request', async () => {
   const { listPeers } = await import('./core.js');
   const db = getInboundDb();
   db.prepare("INSERT INTO mesh_peers VALUES ('review@repo:node','session','node','repo','idle',NULL)").run();

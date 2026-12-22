@@ -48,7 +48,7 @@ Every mesh member can start work on an enrolled machine that offers it and close
 
 Use `list_peers({})` to see each machine's status and its `clients`. Use `list_peers({"projects":true})` to include project folders. Both clients use the same projects. The target daemon decides which folders it trusts, which model to use by default and how many agents can run. A container must name the machine.
 
-Call `spawn_agent` with a plain text brief of at most 32,768 UTF-8 bytes. The brief cannot start with a slash after whitespace. Omit `client` for Claude Code or set it to `claude`. To use Codex, choose a machine listing `codex` and set `client` as shown below. The optional `model` selects a model for that client.
+Call `spawn_agent` with a plain text brief of at most 32,768 UTF-8 bytes. The brief cannot start with a slash after whitespace. Omit `client` for Claude Code or set it to `claude`. To use Codex, choose a machine listing `codex` and set `client` as shown below. The optional `model` selects a model for that client. An agent container started before this option existed ignores `client` and launches Claude Code, so restart the groups in the mesh after the upgrade.
 
 ```json
 {"machine":"worker","project":"sample","name":"review","client":"codex","brief":"Check the test failures and report the cause."}
@@ -60,7 +60,7 @@ The tools wait up to 45 seconds. An outcome that comes more than 40 seconds afte
 
 ### Hub protocol
 
-The hub advertises `spawn` and `spawn-clients` in both hello responses. The latest signed hello replaces the machine's capability and offer. A heartbeat with `spawn` replaces both projects and clients. Without `spawn`, a heartbeat leaves the offer unchanged. An offer without `clients` means `["claude"]`. Signed `GET /peer/peers` includes all offering machines even with a peer filter. An empty project list can mean the machine still hosts agents after its launch root was removed.
+The hub advertises `spawn` and `spawn-clients` in both hello responses. The latest signed hello replaces the machine's capability and offer. A heartbeat with `spawn` replaces both projects and clients if the latest hello offered launches. Without `spawn`, a heartbeat leaves the offer unchanged. An offer without `clients` means `["claude"]`. Signed `GET /peer/peers` includes all offering machines even with a peer filter. An empty project list can mean the machine still hosts agents after its launch root was removed.
 
 Send `client` on `POST /peer/spawns` only for a non-default client and only if the hub advertises `spawn-clients`. An older hub could silently launch Claude Code. A machine that offers launches but lacks the requested client gets no event. The hub returns HTTP 409 with `spawn_unsupported`, for example `worker does not launch Codex agents.` Reusing a launch UUID with a different client returns `id_conflict`. Omitted and explicit `claude` are equivalent. The `spawn` event carries `client` only for other clients.
 

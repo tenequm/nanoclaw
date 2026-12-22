@@ -80,7 +80,8 @@ export const createAgent: McpToolDefinition = {
 // The host stops writing inline results 40 s after the row (TOOL_READS_WITHIN_MS in src/channels/peer/spawn.ts).
 const WAIT_MS = 45000;
 
-const launchArgs = z.object({
+// Strict: a dropped misspelling of client would launch Claude Code when Codex was asked for.
+const launchArgs = z.strictObject({
   machine: z.string().min(1).max(16).describe('Machine from list_peers.'),
   project: z.string().min(1).max(100).describe('Project folder from list_peers with projects enabled.'),
   name: z.string().min(1).max(40),
@@ -89,11 +90,17 @@ const launchArgs = z.object({
   model: z
     .string()
     .regex(/^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,99}$/)
-    .optional(),
+    .optional()
+    .describe("Model alias or id of that client. Default: the machine's own default."),
 });
-const closeArgs = z.object({
+const closeArgs = z.strictObject({
   address: z.string().min(1).max(100).describe('An address with spawned_by in list_peers.'),
 });
+
+// Hosts without client support never project clients. A client-aware host checks the target against its current offer.
+function hostKnowsClients() {
+  return getMeshMachines().some((machine) => machine.clients !== undefined);
+}
 
 function meshTool(
   name: 'spawn_agent' | 'stop_agent',
@@ -104,12 +111,15 @@ function meshTool(
     tool: { name, description, inputSchema: z.toJSONSchema(schema) as McpToolDefinition['tool']['inputSchema'] },
     async handler(args, context) {
       const parsed = schema.safeParse(args);
-      if (!parsed.success) return err('Invalid ' + parsed.error.issues[0].path.join('.'));
+      if (!parsed.success) {
+        const [issue] = parsed.error.issues;
+        return err(issue.code === 'unrecognized_keys' ? issue.message : 'Invalid ' + issue.path.join('.'));
+      }
       const input = parsed.data;
       const codex = 'brief' in input && input.client === 'codex';
-      // A6 hosts never project clients. Leave target checks to a client-aware host with the current offer.
-      if (codex && !getMeshMachines().some((machine) => machine.clients !== undefined)) {
-        return ok(JSON.stringify({ started: false, reason: 'The hub does not advertise Codex launches.', known: [] }));
+      if (codex && !hostKnowsClients()) {
+        const reason = 'No machine is known to launch Codex agents, so nothing was started. Check list_peers.';
+        return ok(JSON.stringify({ started: false, reason, known: [] }));
       }
       if ('brief' in input && input.client === 'claude') delete input.client;
       // A host rolled back with this row in flight would strip client from spawn_agent and launch Claude Code.
@@ -131,6 +141,11 @@ function meshTool(
           if (!context?.signal.aborted) throw error;
           break;
         }
+      }
+      if (codex && !hostKnowsClients()) {
+        const reason =
+          'The hub stopped offering Codex launches, so ' + input.name + ' may never start. Check list_peers before retrying.';
+        return ok(JSON.stringify({ started: false, reason, known: [] }));
       }
       return ok(
         JSON.stringify(
