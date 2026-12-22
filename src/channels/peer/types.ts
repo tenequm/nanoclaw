@@ -11,7 +11,7 @@ export type Uuid = string;
  */
 export type MachineId = string;
 /**
- * <pid> + "-" + first 8 hex of SHA-256(procStart as the registry stores it) (*proposed*, contract.md section 6).
+ * Claude Code uses <pid> + "-" + the first 8 hex of SHA-256(procStart). For a T3 Code session whose reported thread ID the daemon binds (see the t3Thread parameter), hash the ASCII bytes t3, one zero byte, and the thread ID with SHA-256 instead. Codex hashes its canonical thread UUID text with SHA-256. An Antigravity CLI conversation hashes the ASCII bytes agy, one zero byte, and its conversation UUID; in a T3 Code thread it uses the thread ID like Claude Code. An agent launched through the mesh hashes the ASCII bytes bg, one zero byte, and the session ID it was launched with, whatever its later process or session ID (A6). The decimal prefix is 2^32 plus the first four digest bytes as a big-endian unsigned integer. The suffix is bytes 4 through 7 as lowercase hex. This preserves the hub key grammar across resume and places thread-derived keys outside the kernel PID range.
  */
 export type SessionKey = string;
 /**
@@ -39,6 +39,9 @@ export type AddressInput = string;
  */
 export type FromMode = 'bypass' | 'prompting';
 export type PeerStatus = string;
+/**
+ * The local directory identifies a Codex thread as codex and an Antigravity CLI conversation as agy. Hubs can represent all registered sessions as session.
+ */
 export type Kind = string;
 /**
  * A connection epoch (contract.md section 5); it changes only when the daemon process holding it changes. Every write and the stream carry the live one; any other answers 409 superseded (A2).
@@ -65,7 +68,10 @@ export type ErrorCode = string;
 /**
  * queued (stored at the hub); sent (the receiving daemon's heartbeat cursor passed it, or any later report for it arrived, D39);
  * accepted (written to the inbox, no negative receipt within acceptWindowMs; for an agent
- * target, written into its hub session, A2; final); held (Claude Code holds it for
+ * target, written into its hub session, A2; for Codex, acknowledged by turn/start or thread/queue/add;
+ * for an idle hosted T3 thread, queued by a successful t3 thread send with the native
+ * user envelope on stdin; for agy, stored until the session's next hook takes it, for up to 25
+ * hours; final); held (Claude Code holds it for
  * approval); delivered, denied, expired (final, from a hold); refused (the session
  * refuses peers; final); dropped (with a reason; final); unknown (written into the inbox and
  * still open when the daemon restarted; final, never told, D25). Open set: an unknown state
@@ -80,10 +86,26 @@ export type DeliveryState = string;
  * queueTtlMs, D19); ended (the target ended with it queued); interrupted (the daemon
  * restarted between recording the id and finishing the inbox write, so it may or may not
  * have arrived; A1); route_failed (the hub could not write it into the agent's hub
- * session; A1). Open set.
+ * session, A1; for an idle hosted T3 thread, nothing was sent because the t3 CLI
+ * failed (thread show or thread send) or the thread is waiting on its user's answer, which a
+ * send would supply; for agy, the message could not be stored, 64 were already waiting, or the
+ * session had just ended). Open set.
  */
 export type DropReason = string;
-export type Report = StateReport | IdleReport;
+/**
+ * unknown_project and not_trusted (the folder is not offered; known lists the offer), limit
+ * (as many launched agents run as the machine allows), launch_failed (Claude Code refused or
+ * no session appeared; message carries its text), stop_failed; from the hub, launcher_gone (the
+ * agent came up but its launcher had ended, so it is closed again), not_started (the
+ * target took no launch or close before expiresAt, and it will not happen) and timed_out (taken,
+ * but no outcome in time; it may still happen).
+ */
+export type AgentReason = string;
+export type Report = StateReport | IdleReport | AgentReport;
+/**
+ * pending until the target answers; then started (a launch) or stopped (a close), or failed. The first final state wins, except that timed_out gives way to the real outcome when it comes after all.
+ */
+export type AgentState = string;
 /**
  * Every event kind, discriminated by `kind`, which equals the SSE `event` field. Open
  * set: an event of an unknown kind is logged and ignored; with an SSE id it counts as
@@ -95,13 +117,16 @@ export type PeerEvent =
   | DeliveryEvent
   | LimitEvent
   | IdleEvent
+  | SpawnEvent
+  | StopEvent
+  | AgentEvent
   | StatusEvent
   | SynchronizedEvent
   | RevokedEvent
   | SupersededEvent;
 /**
  * One SSE event of `GET /peer/events`. `data` is one line of JSON, a `PeerEvent` whose
- * `kind` equals `event`. Log events (endpoint, message, delivery, limit, idle) carry `id`
+ * `kind` equals `event`. Log events (endpoint, message, delivery, limit, idle, spawn, stop, agent) carry `id`
  * equal to their `seq` and are eligible for the low-water mark once handled; status,
  * synchronized, revoked, superseded and the endpoint snapshot at connect carry no `id`.
  */
@@ -113,7 +138,7 @@ export type EventStreamItem = {
 } & EventStreamItem1;
 export type EventStreamItem1 =
   | {
-      event: 'endpoint' | 'message' | 'delivery' | 'limit' | 'idle';
+      event: 'endpoint' | 'message' | 'delivery' | 'limit' | 'idle' | 'spawn' | 'stop' | 'agent';
     }
   | {
       event: 'endpoint' | 'status' | 'synchronized' | 'revoked' | 'superseded';
@@ -123,7 +148,7 @@ export type EventStreamItem1 =
  * "uds:" + a socket path, characters outside [A-Za-z0-9:_/.-] percent-encoded, at most 300 characters.
  */
 export type NativeAddress = string;
-export type HookInput = HookInputUserPromptSubmit | HookInputPreToolUse;
+export type HookInput = HookInputUserPromptSubmit | HookInputPreToolUse | HookInputStop | HookInputStopFailure;
 /**
  * A UserPromptSubmit prompt starting with any of these was not typed by a human (s-edge Q1); the daemon answers 204.
  */
@@ -149,6 +174,40 @@ export type McpSendResult =
        * Candidates, or the directory's addresses for not_found.
        */
       known: Address[];
+    };
+/**
+ * spawn_agent result (A6). A refusal is an answer, not an error (isError false).
+ */
+export type McpSpawnAgentResult =
+  | {
+      started: true;
+      address: Address;
+      note: string;
+    }
+  | {
+      started: false;
+      reason: string;
+      /**
+       * The machine's projects, or the machines that launch agents, when the one named is not among them.
+       */
+      known: string[];
+    };
+/**
+ * stop_agent result (A6).
+ */
+export type McpStopAgentResult =
+  | {
+      stopped: true;
+      address: Address;
+      note: string;
+      /**
+       * Path of the worktree left on that machine; absent when nothing was left.
+       */
+      kept?: string;
+    }
+  | {
+      stopped: false;
+      reason: string;
     };
 /**
  * send_to_parent result.
@@ -186,6 +245,7 @@ export interface PeerSchemas {
   ErrorBody: ErrorBody;
   HelloInfo: HelloInfo;
   HelloRequest: HelloRequest;
+  SpawnOffer: SpawnOffer1;
   Settings: Settings;
   Limits: Limits;
   HelloResponse: HelloResponse;
@@ -199,6 +259,7 @@ export interface PeerSchemas {
   SessionEndRequest: SessionEndRequest;
   SessionEndResponse: SessionEndResponse;
   Peer: Peer;
+  MachineOffer: MachineOffer;
   PeersResponse: PeersResponse;
   SendRequest: SendRequest;
   EndpointRef: EndpointRef;
@@ -207,14 +268,24 @@ export interface PeerSchemas {
   DropReason: DropReason;
   StateReport: StateReport;
   IdleReport: IdleReport;
+  AgentReport: AgentReport;
   Report: Report;
   ReportsRequest: ReportsRequest;
   ReportsResponse: ReportsResponse;
+  SpawnRequest: SpawnRequest;
+  StopRequest: StopRequest;
+  AgentState: AgentState;
+  AgentReason: AgentReason;
+  AgentResult: AgentResult;
+  AgentResponse: AgentResponse;
   EndpointEvent: EndpointEvent;
   MessageEvent: MessageEvent;
   DeliveryEvent: DeliveryEvent;
   LimitEvent: LimitEvent;
   IdleEvent: IdleEvent;
+  SpawnEvent: SpawnEvent;
+  StopEvent: StopEvent;
+  AgentEvent: AgentEvent;
   StatusEvent: StatusEvent;
   SynchronizedEvent: SynchronizedEvent;
   RevokedEvent: RevokedEvent;
@@ -228,6 +299,8 @@ export interface PeerSchemas {
   NativeIdleNotice: NativeIdleNotice;
   HookInputUserPromptSubmit: HookInputUserPromptSubmit;
   HookInputPreToolUse: HookInputPreToolUse;
+  HookInputStop: HookInputStop;
+  HookInputStopFailure: HookInputStopFailure;
   HookInput: HookInput;
   HookOutputPreToolUse: HookOutputPreToolUse;
   NotHumanPromptPrefixes: NotHumanPromptPrefixes;
@@ -235,10 +308,14 @@ export interface PeerSchemas {
   DaemonStatus: DaemonStatus;
   LaneId: LaneId;
   McpListPeersArguments: McpListPeersArguments;
+  McpSpawnAgentArguments: McpSpawnAgentArguments;
+  McpStopAgentArguments: McpStopAgentArguments;
   McpSendMessageArguments: McpSendMessageArguments;
   McpSendToParentArguments: McpSendToParentArguments;
   McpListPeersResult: McpListPeersResult;
   McpSendResult: McpSendResult;
+  McpSpawnAgentResult: McpSpawnAgentResult;
+  McpStopAgentResult: McpStopAgentResult;
   McpSendToParentResult: McpSendToParentResult;
   McpCallToolResult: McpCallToolResult;
   TestKey: TestKey;
@@ -282,7 +359,7 @@ export interface HelloInfo {
   protocol: number;
   minProtocol: number;
   /**
-   * What the hub serves (open set) - agents, sessions, hop-limit, idle, later ones.
+   * What the hub serves (open set) - agents, sessions, hop-limit, idle, spawn (A6), later ones.
    */
   features: string[];
   serverTime: Ms;
@@ -320,9 +397,28 @@ export interface HelloRequest {
     nativeCheck: 'ok';
   };
   /**
-   * What the daemon does (open set) - receipts, idle, human-turn, later ones.
+   * What the daemon does (open set) - receipts, idle, human-turn, spawn (A6), later ones.
    */
   capabilities: string[];
+  spawn?: SpawnOffer;
+}
+/**
+ * Present exactly when capabilities names spawn; every hello carries the current offer (A6).
+ */
+export interface SpawnOffer {
+  /**
+   * The folder names a launch accepts, complete and sorted - the direct children of the daemon's spawn roots whose folder trust Claude Code has recorded under the given or the resolved path. Empty when the daemon has no root but still hosts launched agents. The first root wins a repeated name.
+   */
+  projects: string[];
+}
+/**
+ * What this machine launches agents in (A6).
+ */
+export interface SpawnOffer1 {
+  /**
+   * The folder names a launch accepts, complete and sorted - the direct children of the daemon's spawn roots whose folder trust Claude Code has recorded under the given or the resolved path. Empty when the daemon has no root but still hosts launched agents. The first root wins a repeated name.
+   */
+  projects: string[];
 }
 /**
  * Timing pushed by the hub (L13). The daemon validates the whole object against these
@@ -413,7 +509,7 @@ export interface HelloResponse {
 export interface SessionRegisterRequest {
   epoch: Epoch;
   /**
-   * Claude Code's session id, an attribute (it changes on /clear).
+   * The Claude Code session id (it changes on /clear), the stable Codex thread UUID or the agy conversation UUID (the thread ID until T3 Code's agy names its conversation).
    */
   sessionId: string;
   /**
@@ -429,18 +525,31 @@ export interface SessionRegisterRequest {
    */
   project: string;
   /**
-   * The registry's status at registration; waiting and others map to busy. Later changes travel in the heartbeat (A2).
+   * An omitted registry status defaults to busy. Of explicit statuses, idle maps to idle and other nonempty strings map to busy. Later changes travel in the heartbeat (A2).
    */
   status: 'idle' | 'busy';
   /**
-   * cli or sdk-cli (open set).
+   * cli, sdk-cli, t3-code, codex or agy (open set).
    */
   entrypoint: string;
   /**
-   * The session's Claude Code version.
+   * The Claude Code version, or an empty string for a Codex or agy session.
    */
   claudeCode: string;
   startedAt: Ms;
+  /**
+   * Only for an agent launched through the mesh, in every register of it (A6). An id the hub sent to this machine completes that launch, and the hub then uses its own launcher, not by. A register never fails because of this field.
+   */
+  spawn?: {
+    /**
+     * A message or frame id, RFC 4122 text form, lower case (it becomes the native msg_id).
+     */
+    id: string;
+    /**
+     * A peer address as the hub assigns it (D13): an agent "atlas", or a session "name@project" or "name@project:machine".
+     */
+    by: string;
+  };
 }
 export interface SessionInfo {
   key: SessionKey;
@@ -470,6 +579,16 @@ export interface HeartbeatRequest {
     key: SessionKey;
     status: 'idle' | 'busy';
   }[];
+  spawn?: SpawnOffer2;
+}
+/**
+ * What this machine launches agents in (A6).
+ */
+export interface SpawnOffer2 {
+  /**
+   * The folder names a launch accepts, complete and sorted - the direct children of the daemon's spawn roots whose folder trust Claude Code has recorded under the given or the resolved path. Empty when the daemon has no root but still hosts launched agents. The first root wins a repeated name.
+   */
+  projects: string[];
 }
 export interface HeartbeatResponse {
   /**
@@ -533,9 +652,22 @@ export interface Peer {
    */
   status: string;
   lastSeen: Ms | null;
+  /**
+   * A peer address as the hub assigns it (D13): an agent "atlas", or a session "name@project" or "name@project:machine".
+   */
+  spawnedBy?: string;
+}
+export interface MachineOffer {
+  name: MachineName;
+  status: string;
+  projects: string[];
 }
 export interface PeersResponse {
   peers: Peer[];
+  /**
+   * Every enrolled machine whose latest hello named the spawn capability, whatever the filter; from a hub that serves spawn (A6).
+   */
+  machines?: MachineOffer[];
   serverTime: Ms;
 }
 export interface SendRequest {
@@ -629,7 +761,7 @@ export interface StateReport {
   kind: 'state';
   id: Uuid;
   /**
-   * <pid> + "-" + first 8 hex of SHA-256(procStart as the registry stores it) (*proposed*, contract.md section 6).
+   * Claude Code uses <pid> + "-" + the first 8 hex of SHA-256(procStart). For a T3 Code session whose reported thread ID the daemon binds (see the t3Thread parameter), hash the ASCII bytes t3, one zero byte, and the thread ID with SHA-256 instead. Codex hashes its canonical thread UUID text with SHA-256. An Antigravity CLI conversation hashes the ASCII bytes agy, one zero byte, and its conversation UUID; in a T3 Code thread it uses the thread ID like Claude Code. An agent launched through the mesh hashes the ASCII bytes bg, one zero byte, and the session ID it was launched with, whatever its later process or session ID (A6). The decimal prefix is 2^32 plus the first four digest bytes as a big-endian unsigned integer. The suffix is bytes 4 through 7 as lowercase hex. This preserves the hub key grammar across resume and places thread-derived keys outside the kernel PID range.
    */
   session: string;
   state: 'accepted' | 'held' | 'delivered' | 'denied' | 'expired' | 'refused' | 'dropped' | 'unknown';
@@ -643,6 +775,22 @@ export interface IdleReport {
   kind: 'idle';
   id: Uuid;
   session: SessionKey;
+  at: Ms;
+}
+/**
+ * The target's answer to a spawn or stop event (A6). starting is sent before anything is run, and the daemon goes on only if it is applied; repeating it for a launch or close already taken is applied again until that is final. Only the machine the event was sent to can report it. A started launch is reported by the agent's register, never here.
+ */
+export interface AgentReport {
+  kind: 'agent';
+  /**
+   * A message or frame id, RFC 4122 text form, lower case (it becomes the native msg_id).
+   */
+  id: string;
+  state: 'starting' | 'stopped' | 'failed';
+  reason: AgentReason | null;
+  message: string | null;
+  known: string[];
+  kept: string | null;
   at: Ms;
 }
 export interface ReportsRequest {
@@ -660,7 +808,7 @@ export interface ReportsResponse {
   results: {
     id: Uuid;
     /**
-     * The message's state after the report; null for an id the hub does not know or a message not routed to this machine and session.
+     * The message's state after the report; null for an id the hub does not know, a message not routed to this machine and session, or an agent report (only applied counts there; A6).
      */
     state: DeliveryState | null;
     /**
@@ -668,6 +816,73 @@ export interface ReportsResponse {
      */
     applied: boolean;
   }[];
+}
+export interface SpawnRequest {
+  epoch: Epoch;
+  /**
+   * A message or frame id, RFC 4122 text form, lower case (it becomes the native msg_id).
+   */
+  id: string;
+  from: {
+    session: SessionKey;
+  };
+  machine: MachineName;
+  /**
+   * One of the machine's offered projects; the target decides.
+   */
+  project: string;
+  /**
+   * The agent's name, before address normalisation.
+   */
+  name: string;
+  /**
+   * Passed to Claude Code as it is; null leaves the machine's default.
+   */
+  model: string | null;
+  /**
+   * The task, under the rules of SendRequest.text. The hub delivers it as the launcher's first message once the agent registers.
+   */
+  brief: string;
+  /**
+   * The launcher's real class, for the message the brief becomes.
+   */
+  fromMode: FromMode | null;
+}
+export interface StopRequest {
+  epoch: Epoch;
+  id: Uuid;
+  from: {
+    session: SessionKey;
+  };
+  address: AddressInput;
+}
+export interface AgentResult {
+  id: Uuid;
+  op: string;
+  state: AgentState;
+  /**
+   * The agent; null until a launch starts.
+   */
+  address: Address | null;
+  /**
+   * Set exactly when state is failed.
+   */
+  reason: AgentReason | null;
+  /**
+   * Written to be shown to the asking agent as it is; set with reason.
+   */
+  message: string | null;
+  /**
+   * The projects the machine offers, for unknown_project and not_trusted; else empty.
+   */
+  known: string[];
+  /**
+   * After a close, the worktree Claude Code kept because its work is not saved elsewhere, or because it could not remove it; else null.
+   */
+  kept: string | null;
+}
+export interface AgentResponse {
+  result: AgentResult;
 }
 /**
  * An endpoint this machine's sessions see messages from; announced as a log event before the first message that uses it, and again without an SSE id at every connect while it is open and lists a live key (the snapshot, contract.md section 10).
@@ -701,7 +916,7 @@ export interface MessageEvent {
    */
   id: string;
   /**
-   * <pid> + "-" + first 8 hex of SHA-256(procStart as the registry stores it) (*proposed*, contract.md section 6).
+   * Claude Code uses <pid> + "-" + the first 8 hex of SHA-256(procStart). For a T3 Code session whose reported thread ID the daemon binds (see the t3Thread parameter), hash the ASCII bytes t3, one zero byte, and the thread ID with SHA-256 instead. Codex hashes its canonical thread UUID text with SHA-256. An Antigravity CLI conversation hashes the ASCII bytes agy, one zero byte, and its conversation UUID; in a T3 Code thread it uses the thread ID like Claude Code. An agent launched through the mesh hashes the ASCII bytes bg, one zero byte, and the session ID it was launched with, whatever its later process or session ID (A6). The decimal prefix is 2^32 plus the first four digest bytes as a big-endian unsigned integer. The suffix is bytes 4 through 7 as lowercase hex. This preserves the hub key grammar across resume and places thread-derived keys outside the kernel PID range.
    */
   session: string;
   endpoint: EndpointRef2;
@@ -739,7 +954,7 @@ export interface DeliveryEvent {
   seq: number;
   id: Uuid;
   /**
-   * <pid> + "-" + first 8 hex of SHA-256(procStart as the registry stores it) (*proposed*, contract.md section 6).
+   * Claude Code uses <pid> + "-" + the first 8 hex of SHA-256(procStart). For a T3 Code session whose reported thread ID the daemon binds (see the t3Thread parameter), hash the ASCII bytes t3, one zero byte, and the thread ID with SHA-256 instead. Codex hashes its canonical thread UUID text with SHA-256. An Antigravity CLI conversation hashes the ASCII bytes agy, one zero byte, and its conversation UUID; in a T3 Code thread it uses the thread ID like Claude Code. An agent launched through the mesh hashes the ASCII bytes bg, one zero byte, and the session ID it was launched with, whatever its later process or session ID (A6). The decimal prefix is 2^32 plus the first four digest bytes as a big-endian unsigned integer. The suffix is bytes 4 through 7 as lowercase hex. This preserves the hub key grammar across resume and places thread-derived keys outside the kernel PID range.
    */
   session: string;
   to: {
@@ -787,10 +1002,75 @@ export interface IdleEvent {
    */
   id: string;
   /**
-   * <pid> + "-" + first 8 hex of SHA-256(procStart as the registry stores it) (*proposed*, contract.md section 6).
+   * Claude Code uses <pid> + "-" + the first 8 hex of SHA-256(procStart). For a T3 Code session whose reported thread ID the daemon binds (see the t3Thread parameter), hash the ASCII bytes t3, one zero byte, and the thread ID with SHA-256 instead. Codex hashes its canonical thread UUID text with SHA-256. An Antigravity CLI conversation hashes the ASCII bytes agy, one zero byte, and its conversation UUID; in a T3 Code thread it uses the thread ID like Claude Code. An agent launched through the mesh hashes the ASCII bytes bg, one zero byte, and the session ID it was launched with, whatever its later process or session ID (A6). The decimal prefix is 2^32 plus the first four digest bytes as a big-endian unsigned integer. The suffix is bytes 4 through 7 as lowercase hex. This preserves the hub key grammar across resume and places thread-derived keys outside the kernel PID range.
    */
   session: string;
   peer: Address;
+  at: Ms;
+}
+/**
+ * Launch an agent on this machine (A6). Left out of a replay once the launch is final.
+ */
+export interface SpawnEvent {
+  kind: 'spawn';
+  seq: number;
+  id: Uuid;
+  launcher: EndpointRef3;
+  project: string;
+  name: string;
+  model: string | null;
+  createdAt: Ms;
+  /**
+   * Milliseconds since the Unix epoch.
+   */
+  expiresAt: number;
+}
+/**
+ * The launcher's conversation on this machine, minted with the launch: name is what the agent will see as from-name and what the note names; the agent's answers go to id.
+ */
+export interface EndpointRef3 {
+  id: EndpointId;
+  /**
+   * What the receiving session sees as from-name.
+   */
+  name: string;
+  /**
+   * A peer address as the hub assigns it (D13): an agent "atlas", or a session "name@project" or "name@project:machine".
+   */
+  peer: string;
+}
+/**
+ * Close a launched agent of this machine (A6). Left out of a replay once the close is final.
+ */
+export interface StopEvent {
+  kind: 'stop';
+  seq: number;
+  id: Uuid;
+  /**
+   * Claude Code uses <pid> + "-" + the first 8 hex of SHA-256(procStart). For a T3 Code session whose reported thread ID the daemon binds (see the t3Thread parameter), hash the ASCII bytes t3, one zero byte, and the thread ID with SHA-256 instead. Codex hashes its canonical thread UUID text with SHA-256. An Antigravity CLI conversation hashes the ASCII bytes agy, one zero byte, and its conversation UUID; in a T3 Code thread it uses the thread ID like Claude Code. An agent launched through the mesh hashes the ASCII bytes bg, one zero byte, and the session ID it was launched with, whatever its later process or session ID (A6). The decimal prefix is 2^32 plus the first four digest bytes as a big-endian unsigned integer. The suffix is bytes 4 through 7 as lowercase hex. This preserves the hub key grammar across resume and places thread-derived keys outside the kernel PID range.
+   */
+  session: string;
+  createdAt: Ms;
+  expiresAt: Ms;
+}
+/**
+ * The outcome of a launch or close this machine asked for (A6); the fields of AgentResult.
+ */
+export interface AgentEvent {
+  kind: 'agent';
+  seq: number;
+  /**
+   * Claude Code uses <pid> + "-" + the first 8 hex of SHA-256(procStart). For a T3 Code session whose reported thread ID the daemon binds (see the t3Thread parameter), hash the ASCII bytes t3, one zero byte, and the thread ID with SHA-256 instead. Codex hashes its canonical thread UUID text with SHA-256. An Antigravity CLI conversation hashes the ASCII bytes agy, one zero byte, and its conversation UUID; in a T3 Code thread it uses the thread ID like Claude Code. An agent launched through the mesh hashes the ASCII bytes bg, one zero byte, and the session ID it was launched with, whatever its later process or session ID (A6). The decimal prefix is 2^32 plus the first four digest bytes as a big-endian unsigned integer. The suffix is bytes 4 through 7 as lowercase hex. This preserves the hub key grammar across resume and places thread-derived keys outside the kernel PID range.
+   */
+  session: string;
+  id: Uuid;
+  op: string;
+  state: AgentState;
+  address: Address | null;
+  reason: AgentReason | null;
+  message: string | null;
+  known: string[];
+  kept: string | null;
   at: Ms;
 }
 /**
@@ -836,7 +1116,7 @@ export interface SupersededEvent {
  * line before the closing tag. For a delivery from the hub it names the peer's address and the
  * conversation's endpoint id:
  * (amesh: <name> cannot see what you write here. To answer, call send_message with to="<address>" and reply_to="<endpoint id>".)
- * For a send between two sessions of one machine it names only the address:
+ * A same-machine conversation involving Codex or agy uses the message UUID as reply_to. For two Claude Code sessions it names only the address:
  * (amesh: <name> cannot see what you write here. To answer, call send_message with to="<address>".)
  * A sender with no assigned address gets the native line, SendMessage with the frame's exact
  * from address. send_message with reply_to is sent to that endpoint exactly as a native reply
@@ -953,6 +1233,46 @@ export interface HookInputPreToolUse {
   tool_use_id?: string;
 }
 /**
+ * Claude Code's Stop hook input, passed only to launched agents through --settings (A6). The turn's answer is last_assistant_message.
+ */
+export interface HookInputStop {
+  hook_event_name: 'Stop';
+  session_id: string;
+  transcript_path?: string;
+  cwd?: string;
+  permission_mode?: string;
+  stop_hook_active?: boolean;
+  last_assistant_message?: string;
+  /**
+   * Work still in flight; a non-empty list adds a line to the answer.
+   */
+  background_tasks?: {
+    [k: string]: unknown;
+  }[];
+  session_crons?: {
+    [k: string]: unknown;
+  }[];
+}
+/**
+ * Claude Code's StopFailure hook input: the turn ended on an API error (A6).
+ */
+export interface HookInputStopFailure {
+  hook_event_name: 'StopFailure';
+  session_id: string;
+  transcript_path?: string;
+  cwd?: string;
+  permission_mode?: string;
+  /**
+   * The error type, such as rate_limit (open set).
+   */
+  error: string;
+  error_details?: string;
+  /**
+   * The error text shown in the conversation.
+   */
+  last_assistant_message?: string;
+}
+/**
  * The R15 deny, printed by amesh hook for a subagent's amesh tool call, or, in the M1 trial, for its native SendMessage to an amesh relay.
  */
 export interface HookOutputPreToolUse {
@@ -993,7 +1313,7 @@ export interface DaemonStatus {
     halt: ErrorBody | null;
   };
   /**
-   * The Claude config dirs the daemon scans (AMESH_CLAUDE_CONFIG_DIRS) and the live registry entries in each.
+   * The Claude config dirs (AMESH_CLAUDE_CONFIG_DIRS) followed by the Codex homes (AMESH_CODEX_HOMES) the daemon scans, and the live registry entries in each.
    */
   configDirs: {
     path: string;
@@ -1041,6 +1361,38 @@ export interface McpListPeersArguments {
    * Optional: "@project" or "@project:machine" to list only that project's sessions.
    */
   filter?: string;
+  /**
+   * Optional: true also lists the projects each machine can launch agents in.
+   */
+  projects?: boolean;
+}
+export interface McpSpawnAgentArguments {
+  /**
+   * Project folder name on that machine; list_peers(projects=true) names them.
+   */
+  project: string;
+  /**
+   * Short name for the agent; it becomes part of its address.
+   */
+  name: string;
+  /**
+   * The task, plain text, at most 32 KiB. The agent sees nothing else of your conversation.
+   */
+  brief: string;
+  /**
+   * Machine to run on. Default: this machine.
+   */
+  machine?: string;
+  /**
+   * Claude model alias or id. Default: the machine's own default.
+   */
+  model?: string;
+}
+export interface McpStopAgentArguments {
+  /**
+   * Address of an agent that list_peers shows with spawned_by.
+   */
+  address: string;
 }
 export interface McpSendMessageArguments {
   /**
@@ -1063,7 +1415,7 @@ export interface McpSendToParentArguments {
   message: string;
 }
 /**
- * Hub agents and remote sessions from the hub directory, plus other live local mesh members with assigned addresses. The caller is omitted.
+ * Hub agents and remote sessions from the hub directory, plus other local mesh members with assigned addresses, including retained idle T3 threads. The caller is omitted.
  */
 export interface McpListPeersResult {
   you: {
@@ -1084,6 +1436,21 @@ export interface McpListPeersResult {
      * RFC 3339 UTC, readable for Claude (*proposed*).
      */
     last_seen: string | null;
+    /**
+     * A peer address as the hub assigns it (D13): an agent "atlas", or a session "name@project" or "name@project:machine".
+     */
+    spawned_by?: string;
+  }[];
+  /**
+   * Machines that launch agents, this one first; only where spawn_agent is offered (A6).
+   */
+  machines?: {
+    name: MachineName;
+    status: string;
+    /**
+     * Only with projects=true.
+     */
+    projects?: string[];
   }[];
   /**
    * Present when the hub is unreachable or the daemon halted. Hub statuses may be stale. Local sessions come from the registry.
@@ -1213,7 +1580,7 @@ export interface EnvelopeVector {
 }
 
 export const PeerStatus = { idle: 'idle', busy: 'busy', offline: 'offline' } as const;
-export const Kind = { agent: 'agent', session: 'session' } as const;
+export const Kind = { agent: 'agent', session: 'session', codex: 'codex', agy: 'agy' } as const;
 export const ErrorCode = {
   bad_request: 'bad_request',
   bad_body: 'bad_body',
@@ -1242,10 +1609,15 @@ export const ErrorCode = {
   protocol: 'protocol',
   upgrade_required: 'upgrade_required',
   rate_limited: 'rate_limited',
+  machine_not_found: 'machine_not_found',
+  machine_offline: 'machine_offline',
+  spawn_unsupported: 'spawn_unsupported',
+  not_spawned: 'not_spawned',
   internal: 'internal',
   unavailable: 'unavailable',
 } as const;
 export const SessionInfoStatus = { idle: 'idle', busy: 'busy', offline: 'offline', ended: 'ended' } as const;
+export const MachineOfferStatus = { online: 'online', offline: 'offline' } as const;
 export const DeliveryState = {
   queued: 'queued',
   sent: 'sent',
@@ -1272,8 +1644,21 @@ export const DropReason = {
   interrupted: 'interrupted',
   route_failed: 'route_failed',
 } as const;
+export const AgentState = { pending: 'pending', started: 'started', stopped: 'stopped', failed: 'failed' } as const;
+export const AgentReason = {
+  unknown_project: 'unknown_project',
+  not_trusted: 'not_trusted',
+  limit: 'limit',
+  launch_failed: 'launch_failed',
+  stop_failed: 'stop_failed',
+  launcher_gone: 'launcher_gone',
+  not_started: 'not_started',
+  timed_out: 'timed_out',
+} as const;
+export const AgentResultOp = { spawn: 'spawn', stop: 'stop' } as const;
 export const EndpointEventState = { open: 'open', closed: 'closed' } as const;
 export const LimitEventStoppedDirection = { in: 'in', out: 'out' } as const;
+export const AgentEventOp = { spawn: 'spawn', stop: 'stop' } as const;
 export const NativeReceiptStatus = {
   held: 'held',
   delivered: 'delivered',
@@ -1295,3 +1680,4 @@ export const LocalErrorError = {
   bad_request: 'bad_request',
 } as const;
 export const DaemonStatusHubState = { connected: 'connected', connecting: 'connecting', halted: 'halted' } as const;
+export const McpListPeersResultMachinesItemStatus = { online: 'online', offline: 'offline' } as const;
